@@ -1,25 +1,35 @@
 package com.kyros.browser
 
+import android.content.Context
+import android.media.AudioManager
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 
 enum class AudioPreset(val label: String, val badge: String) {
-    CINEMA("Cinema Lively", "♪ Cinema"),
-    MUSIC("Music Bass+", "♪ Music+"),
-    VOICE("Clear Voice", "♪ Voice"),
-    OFF("Standard (Off)", "♪ Off")
+    CINEMA("Cinema Punch (+7 dB)", "♪ Cinema"),
+    MUSIC("Music Bass+ (Deep)", "♪ Bass+"),
+    VOICE("Clear Dialogue (+8 dB)", "♪ Voice"),
+    OFF("Standard (Flat)", "♪ Off")
 }
 
+data class AudioApplyStatus(
+    val hwFxActive: Boolean,
+    val message: String,
+    val volumePercent: Int
+)
+
 /**
- * Native Android TV audio enhancer for lively, richer stream playback.
- * Uses Android's built-in audiofx (LoudnessEnhancer, BassBoost, Equalizer) so it
- * enhances YouTube, YouTube Music, HLS, and MP4 streams WITHOUT muting cross-origin
- * video elements (unlike naive Web Audio createMediaElementSource wrappers).
- *
- * Gracefully degrades on TV firmware that restricts global audio session 0.
+ * Native Android TV audio controller combining:
+ *  - Strong LoudnessEnhancer (+6 to +8 dB), BassBoost, and 5-band Equalizer presets
+ *    (when permitted by the TV's audio HAL)
+ *  - Live system media volume inspection/control (always works on every TV)
+ *  - Honest firmware status reporting so presets never silently fail
  */
-class AudioBoostController {
+class AudioBoostController(context: Context? = null) {
+    private val audioManager: AudioManager? =
+        context?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+
     private var loudness: LoudnessEnhancer? = null
     private var bassBoost: BassBoost? = null
     private var equalizer: Equalizer? = null
@@ -30,39 +40,72 @@ class AudioBoostController {
     var currentPreset: AudioPreset = AudioPreset.CINEMA
         private set
 
-    fun applyPreset(preset: AudioPreset): Boolean {
+    fun getVolumePercent(): Int {
+        val am = audioManager ?: return 0
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val cur = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        return (cur * 100) / max
+    }
+
+    fun adjustVolumePercent(deltaPercent: Int): Int {
+        val am = audioManager ?: return 0
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val cur = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val target = (cur + Math.round(max * (deltaPercent / 100f))).coerceIn(0, max)
+        am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+        return (target * 100) / max
+    }
+
+    fun applyPreset(preset: AudioPreset): AudioApplyStatus {
         currentPreset = preset
+        val vol = getVolumePercent()
         if (preset == AudioPreset.OFF) {
             setEnabled(false)
-            return true
+            return AudioApplyStatus(false, "Flat audio • TV Vol $vol%", vol)
         }
 
         ensureInitialized()
-        if (!isSupported) return false
+        if (!isSupported) {
+            return AudioApplyStatus(
+                false,
+                "TV firmware locks global EQ — use TV Vol ($vol%) controls below",
+                vol
+            )
+        }
 
-        return try {
+        var enabledAny = false
+        try {
             when (preset) {
                 AudioPreset.CINEMA -> {
-                    loudness?.setTargetGain(400) // +4.0 dB warm fullness
-                    bassBoost?.setStrength(380.toShort())
-                    applyEqCurve(lowBoost = 220, midBoost = 80, highBoost = 200)
+                    loudness?.setTargetGain(700) // +7.0 dB
+                    bassBoost?.setStrength(650.toShort())
+                    applyEqCurve(lowBoost = 600, midBoost = 150, highBoost = 500)
                 }
                 AudioPreset.MUSIC -> {
-                    loudness?.setTargetGain(320) // +3.2 dB punch
-                    bassBoost?.setStrength(580.toShort())
-                    applyEqCurve(lowBoost = 320, midBoost = 40, highBoost = 280)
+                    loudness?.setTargetGain(600) // +6.0 dB
+                    bassBoost?.setStrength(900.toShort())
+                    applyEqCurve(lowBoost = 850, midBoost = 50, highBoost = 700)
                 }
                 AudioPreset.VOICE -> {
-                    loudness?.setTargetGain(480) // +4.8 dB speech lift
-                    bassBoost?.setStrength(120.toShort())
-                    applyEqCurve(lowBoost = -80, midBoost = 280, highBoost = 160)
+                    loudness?.setTargetGain(800) // +8.0 dB
+                    bassBoost?.setStrength(150.toShort())
+                    applyEqCurve(lowBoost = -200, midBoost = 750, highBoost = 400)
                 }
                 AudioPreset.OFF -> Unit
             }
-            setEnabled(true)
-            true
+            enabledAny = setEnabled(true)
         } catch (_: Exception) {
-            false
+            enabledAny = false
+        }
+
+        return if (enabledAny) {
+            AudioApplyStatus(true, "HW Audio Boost active • ${preset.label} • Vol $vol%", vol)
+        } else {
+            AudioApplyStatus(
+                false,
+                "TV speaker HAL blocked preset • use Volume Boost ($vol%) below",
+                vol
+            )
         }
     }
 
@@ -104,19 +147,30 @@ class AudioBoostController {
         }
     }
 
-    private fun setEnabled(enabled: Boolean) {
+    private fun setEnabled(enabled: Boolean): Boolean {
+        var ok = false
         try {
-            loudness?.enabled = enabled
+            loudness?.let {
+                it.enabled = enabled
+                if (it.enabled == enabled) ok = true
+            }
         } catch (_: Exception) {
         }
         try {
-            bassBoost?.enabled = enabled
+            bassBoost?.let {
+                it.enabled = enabled
+                if (it.enabled == enabled) ok = true
+            }
         } catch (_: Exception) {
         }
         try {
-            equalizer?.enabled = enabled
+            equalizer?.let {
+                it.enabled = enabled
+                if (it.enabled == enabled) ok = true
+            }
         } catch (_: Exception) {
         }
+        return ok
     }
 
     fun release() {

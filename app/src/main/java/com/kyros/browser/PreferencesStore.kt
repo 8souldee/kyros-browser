@@ -144,6 +144,14 @@ class PreferencesStore(context: Context) {
         get() = prefs.getBoolean("cursor_enabled", true)
         set(value) = prefs.edit().putBoolean("cursor_enabled", value).apply()
 
+    var pageZoomPercent: Int
+        get() = prefs.getInt("page_zoom_pct", 100)
+        set(value) = prefs.edit().putInt("page_zoom_pct", value.coerceIn(75, 175)).apply()
+
+    var nightDimmerEnabled: Boolean
+        get() = prefs.getBoolean("night_dimmer", false)
+        set(value) = prefs.edit().putBoolean("night_dimmer", value).apply()
+
     fun loadBookmarks(): MutableList<Bookmark> {
         val raw = prefs.getString("bookmarks_json", null)
         if (raw.isNullOrBlank()) {

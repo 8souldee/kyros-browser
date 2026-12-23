@@ -4,15 +4,39 @@
         <shape android:shape="rectangle">
             <gradient
                 android:angle="315"
-                android:startColor="#0B0B12"
-                android:centerColor="#1A1533"
-                android:endColor="#2D1528" />
+                android:startColor="#020206"
+                android:centerColor="#120922"
+                android:endColor="#1A0716" />
             <size android:width="320dp" android:height="180dp" />
         </shape>
     </item>
+    <!-- Ambient cyan glow orb -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="radial"
+                android:centerX="0.25"
+                android:centerY="0.5"
+                android:gradientRadius="140dp"
+                android:startColor="#3600F0FF"
+                android:endColor="#00000000" />
+        </shape>
+    </item>
+    <!-- Ambient crimson-violet orb -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="radial"
+                android:centerX="0.78"
+                android:centerY="0.5"
+                android:gradientRadius="140dp"
+                android:startColor="#36FF2A6D"
+                android:endColor="#00000000" />
+        </shape>
+    </item>
     <item
-        android:width="84dp"
-        android:height="84dp"
+        android:width="104dp"
+        android:height="104dp"
         android:gravity="center"
         android:drawable="@drawable/ic_shield_logo" />
 </layer-list>

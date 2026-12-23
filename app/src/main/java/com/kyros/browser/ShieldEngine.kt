@@ -327,7 +327,10 @@ class ShieldEngine(
             ".popunder",
             ".ads-overlay",
             "[data-ad-slot]",
+            "[data-ad-client]",
+            "[data-ad-unit]",
             "[data-testid='ad-container']",
+            "iframe[title*='advertisement' i]",
             "iframe[src*='doubleclick.net']",
             "iframe[src*='googlesyndication.com']",
             "iframe[src*='adservice.google']",
@@ -339,6 +342,9 @@ class ShieldEngine(
             "iframe[src*='profitableratecpm']",
             "iframe[src*='exoclick']",
             "iframe[src*='magsrv']",
+            "iframe[src*='monetag']",
+            "iframe[src*='hilltopads']",
+            "iframe[src*='clickadu']",
             "iframe[id^='google_ads_']",
             "ytd-display-ad-renderer",
             "ytd-promoted-sparkles-web-renderer",
@@ -369,11 +375,24 @@ class ShieldEngine(
         return """
             (function(){
               if (location.pathname.indexOf('/cdn-cgi/') === 0 || document.querySelector('#challenge-form,#challenge-running,#cf-wrapper,#cf-please-wait,.cf-turnstile') || /just a moment|checking your browser/i.test(document.title||'')) return;
-              if (document.getElementById('kyros-cosmetic')) return;
-              var s = document.createElement('style');
-              s.id = 'kyros-cosmetic';
-              s.textContent = "$css$unlockScroll";
-              (document.head || document.documentElement).appendChild(s);
+              if (!document.getElementById('kyros-cosmetic')) {
+                var s = document.createElement('style');
+                s.id = 'kyros-cosmetic';
+                s.textContent = "$css$unlockScroll";
+                (document.head || document.documentElement).appendChild(s);
+              }
+              if (!window.__kyrosAdSweep) {
+                window.__kyrosAdSweep = 1;
+                var q = 'ins.adsbygoogle,[id^="google_ads_"],[id^="div-gpt-ad"],.ad-sticky,.sticky-ad,.popup-overlay-ad,iframe[src*="doubleclick.net"],iframe[src*="adsterra"],iframe[src*="exoclick"]';
+                var runs = 0;
+                var iv = setInterval(function(){
+                  try {
+                    var list = document.querySelectorAll(q);
+                    for (var i = 0; i < list.length; i++) { list[i].remove(); }
+                  } catch(e){}
+                  if (++runs >= 8) clearInterval(iv);
+                }, 2000);
+              }
             })();
         """.trimIndent()
     }
@@ -397,7 +416,6 @@ class ShieldEngine(
             sb.append("try{window.open=function(){return null;};}catch(e){}")
             sb.append("try{['atOptions','_pop','popns','BetterJsPop','aclib','popunder'].forEach(function(k){try{Object.defineProperty(window,k,{get:function(){return undefined;},set:function(){},configurable:false});}catch(e){}});}catch(e){}")
             sb.append("try{var oc=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){try{if(this.target==='_blank'&&this.href&&location.hostname&&this.hostname!==location.hostname){return;}}catch(e){}return oc.apply(this,arguments);};}catch(e){}")
-            // Fast O(10) sweep over direct body children only (zero layout thrash!) and skipped on major video sites
             sb.append("try{var h=(location.hostname||'').toLowerCase();var skipOv=h.indexOf('youtube.com')!==-1||h.indexOf('dailymotion.com')!==-1||h.indexOf('vimeo.com')!==-1||h.indexOf('twitch.tv')!==-1;if(!skipOv){function cleanOverlays(){try{var els=document.querySelectorAll('body > div, body > a, body > section');var vw=window.innerWidth||800,vh=window.innerHeight||600;for(var i=0;i<els.length&&i<40;i++){var el=els[i];if(el.querySelector('video,iframe,input,button'))continue;var cs=getComputedStyle(el);if((cs.position==='fixed'||cs.position==='absolute')&&parseInt(cs.zIndex||'0',10)>=50){var r=el.getBoundingClientRect();var huge=r.width>vw*0.65&&r.height>vh*0.65;var invis=parseFloat(cs.opacity||'1')<0.12||cs.backgroundColor==='rgba(0, 0, 0, 0)'||cs.backgroundColor==='transparent';if(huge&&invis&&cs.pointerEvents!=='none'){el.style.setProperty('display','none','important');el.style.setProperty('pointer-events','none','important');}}}}catch(e){}}var n=0;var t=setInterval(function(){cleanOverlays();if(++n>=3)clearInterval(t);},2000);cleanOverlays();}}catch(e){}")
         }
         if (blockAllCookies) {
@@ -413,11 +431,7 @@ class ShieldEngine(
     }
 
     /**
-     * Smooth Hardware Video Boost (H.264 prefer + GPU relief) for budget 2021 Android 11 TVs:
-     *  1. Rejects CPU-heavy AV1 (av01) and VP9 (vp9/vp09) in MediaSource/canPlayType so
-     *     YouTube, Dailymotion, Vimeo, and HTML5 players select hardware-decoded H.264 (avc1).
-     *  2. Disables YouTube's heavy Ambient Mode canvas glow (#cinematics) and trims expensive
-     *     backdrop-filter blurs that cause dropped frames on Mali-G31 / 1 GB RAM TVs.
+     * Smooth Hardware Video Boost (H.264 prefer + GPU relief) for budget 2021 Android 11 TVs.
      */
     fun buildSmoothVideoScript(): String = """
         (function(){
@@ -449,12 +463,7 @@ class ShieldEngine(
     """.trimIndent()
 
     /**
-     * Stability-first YouTube & YouTube Music ad cleaner:
-     *  1. Strips ad metadata from ytInitialPlayerResponse and /youtubei/v1/player JSON
-     *     while cleanly resetting content-type/content-length/content-encoding headers
-     *     so playback NEVER freezes or stops mid-song!
-     *  2. Fast-forwards & mutes ONLY when #movie_player genuinely has .ad-showing or
-     *     .ad-interrupting (never skips real music/videos), and clicks visible skip buttons.
+     * Stability-first YouTube & YouTube Music ad cleaner (handles both fetch & XHR).
      */
     fun buildYouTubeAdSkipScript(): String = """
         (function(){
@@ -490,6 +499,29 @@ class ShieldEngine(
                 return origFetch.apply(this,arguments);
               };
             }
+          }catch(e){}
+          try{
+            var origOpen=XMLHttpRequest.prototype.open;
+            XMLHttpRequest.prototype.open=function(m,u){
+              this.__kyrosPlayer=(typeof u==='string'&&u.indexOf('/youtubei/v1/player')!==-1);
+              return origOpen.apply(this,arguments);
+            };
+            var origSend=XMLHttpRequest.prototype.send;
+            XMLHttpRequest.prototype.send=function(){
+              if(this.__kyrosPlayer){
+                var xhr=this;
+                xhr.addEventListener('readystatechange',function(){
+                  if(xhr.readyState===4&&xhr.status===200&&(!xhr.responseType||xhr.responseType==='text')){
+                    try{
+                      var clean=JSON.stringify(stripAds(JSON.parse(xhr.responseText)));
+                      Object.defineProperty(xhr,'responseText',{get:function(){return clean;},configurable:true});
+                      Object.defineProperty(xhr,'response',{get:function(){return clean;},configurable:true});
+                    }catch(e){}
+                  }
+                });
+              }
+              return origSend.apply(this,arguments);
+            };
           }catch(e){}
           var wasMutedByUs=false;
           var savedRate=1;
@@ -534,6 +566,12 @@ class ShieldEngine(
 
         private val UNAMBIGUOUS_AD_PATHS = listOf(
             "/pagead/",
+            "/adsid/",
+            "/api/stats/ads",
+            "/ptracking",
+            "/get_midroll_info",
+            "/gampad/",
+            "/ima3.js",
             "/doubleclick/",
             "/adservice/",
             "/popunder",
@@ -570,7 +608,10 @@ class ShieldEngine(
             "/banners/ad",
             "/show_ads",
             "/sponsored/",
+            "/midroll",
+            "/preroll",
             "/vast?",
+            "/vast/",
             "/vpaid",
             "/zone/",
             "/inpagepush",

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Kyros Browser</string>
-    <string name="kyros_badge">LIQUID</string>
-    <string name="url_hint">Search with DuckDuckGo or enter URL…</string>
-    <string name="dashboard_subtitle">Free • Private • Lively Audio • Instant Ad, Tracker &amp; Cookie Shield</string>
-    <string name="cursor_hint">MENU: Cursor / Toolbar • BACK: Previous page • ♪ Sound presets</string>
+    <string name="kyros_badge">TV</string>
+    <string name="url_hint">Search DuckDuckGo or type a URL…</string>
+    <string name="hero_search_hint">Search the web or enter any address…</string>
+    <string name="cursor_hint">MENU: Cursor / Toolbar • BACK: Previous • Press OK on any card</string>
 </resources>

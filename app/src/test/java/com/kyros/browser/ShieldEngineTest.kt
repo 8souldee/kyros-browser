@@ -232,5 +232,17 @@ class ShieldEngineTest {
         val shim = engine.buildPrivacyShimScript(blockPopups = true, blockAllCookies = false, antiFingerprint = false)
         assertTrue(shim.contains("body > div, body > a, body > section"))
         assertTrue(shim.contains("dailymotion.com"))
+
+        val ytSkip = engine.buildYouTubeAdSkipScript()
+        assertTrue(ytSkip.contains("XMLHttpRequest.prototype.open"))
+        assertTrue(ytSkip.contains("XMLHttpRequest.prototype.send"))
+
+        val cosmetic = engine.buildCosmeticHideScript()
+        assertTrue(cosmetic.contains("__kyrosAdSweep"))
+        assertTrue(cosmetic.contains("iframe[title*='advertisement' i]"))
+
+        assertTrue(engine.shouldBlockRequest("https://example.org/api/stats/ads?id=1", "https://m.youtube.com"))
+        assertTrue(engine.shouldBlockRequest("https://cdn.other.net/ima3.js", "https://news.example.com"))
+        assertTrue(engine.shouldBlockRequest("https://cdn.other.net/get_midroll_info", "https://m.youtube.com"))
     }
 }
