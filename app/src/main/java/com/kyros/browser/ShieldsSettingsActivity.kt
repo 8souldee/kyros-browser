@@ -354,6 +354,18 @@ class ShieldsSettingsActivity : AppCompatActivity() {
         })
     }
 
+    private fun attachRowMotion(row: View) {
+        row.setOnFocusChangeListener { v, hasFocus ->
+            val s = if (hasFocus) 1.016f else 1.0f
+            v.animate()
+                .scaleX(s)
+                .scaleY(s)
+                .setDuration(140L)
+                .setInterpolator(android.view.animation.OvershootInterpolator(1.1f))
+                .start()
+        }
+    }
+
     private fun addSwitchRow(
         parent: LinearLayout,
         title: String,
@@ -382,6 +394,7 @@ class ShieldsSettingsActivity : AppCompatActivity() {
             toggle.isChecked = next
             onChanged(next)
         }
+        attachRowMotion(row)
         parent.addView(row)
         searchableRows.add(("$title ${subtitle ?: ""}").lowercase(Locale.ROOT) to row)
     }
@@ -412,6 +425,7 @@ class ShieldsSettingsActivity : AppCompatActivity() {
         row.addView(textCol)
         row.addView(pill)
         row.setOnClickListener { onClick(pill) }
+        attachRowMotion(row)
         parent.addView(row)
         searchableRows.add(("$title ${subtitle ?: ""} $valueLabel").lowercase(Locale.ROOT) to row)
     }
@@ -440,6 +454,7 @@ class ShieldsSettingsActivity : AppCompatActivity() {
         row.addView(textCol)
         row.addView(arrow)
         row.setOnClickListener { onClick() }
+        attachRowMotion(row)
         parent.addView(row)
         searchableRows.add(("$title ${subtitle ?: ""}").lowercase(Locale.ROOT) to row)
     }

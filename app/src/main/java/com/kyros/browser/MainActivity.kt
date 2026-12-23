@@ -93,7 +93,7 @@ class MainActivity : AppCompatActivity() {
 
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val focusInterpolator = DecelerateInterpolator()
+    private val focusInterpolator = android.view.animation.OvershootInterpolator(1.2f)
     private var currentPageUrl: String = TabSnapshot.HOME_URL
     private var lastBadgeUpdateMs: Long = 0L
     private var lastBackPressMs: Long = 0L
@@ -344,13 +344,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun attachGlassFocusMotion(view: View, focusScale: Float = 1.05f) {
+    private fun attachGlassFocusMotion(view: View, focusScale: Float = 1.055f) {
         view.setOnFocusChangeListener { v, hasFocus ->
             val target = if (hasFocus) focusScale else 1.0f
+            val liftZ = if (hasFocus) dp(6).toFloat() else 0f
             v.animate()
                 .scaleX(target)
                 .scaleY(target)
-                .setDuration(140L)
+                .translationZ(liftZ)
+                .setDuration(165L)
                 .setInterpolator(focusInterpolator)
                 .start()
         }
@@ -438,7 +440,11 @@ class MainActivity : AppCompatActivity() {
     private fun setupCursor() {
         cursorOverlay.listener = object : CursorOverlayView.Listener {
             override fun onEdgeScroll(dy: Int) {
-                webView?.scrollBy(0, dy)
+                if (webViewContainer.visibility == View.VISIBLE) {
+                    webView?.scrollBy(0, dy)
+                } else {
+                    homeDashboard.smoothScrollBy(0, dy)
+                }
             }
 
             override fun onDispatchTouch(event: MotionEvent) {
@@ -458,6 +464,22 @@ class MainActivity : AppCompatActivity() {
                     target.dispatchTouchEvent(adjusted)
                     adjusted.recycle()
                 }
+            }
+
+            override fun onDispatchHover(event: MotionEvent) {
+                if (webViewContainer.visibility != View.VISIBLE) return
+                val wv = webView ?: return
+                val loc = IntArray(2)
+                wv.getLocationOnScreen(loc)
+                val adjusted = MotionEvent.obtain(event)
+                adjusted.offsetLocation(-loc[0].toFloat(), -loc[1].toFloat())
+                wv.dispatchGenericMotionEvent(adjusted)
+                adjusted.recycle()
+            }
+
+            override fun onFocusToolbarRequested() {
+                cursorOverlay.setCursorMode(false)
+                urlBar.requestFocus()
             }
 
             override fun onCursorModeChanged(active: Boolean) {
@@ -491,6 +513,9 @@ class MainActivity : AppCompatActivity() {
             )
             setBackgroundColor(getColor(R.color.bg_black))
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            overScrollMode = View.OVER_SCROLL_NEVER
+            scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
+            isVerticalFadingEdgeEnabled = false
             isFocusable = true
             isFocusableInTouchMode = true
 
