@@ -10,14 +10,15 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 enum class ShieldLevel(val label: String) {
+    AGGRESSIVE("Aggressive"),
     STANDARD("Standard"),
-    AGGRESSIVE("Aggressive")
+    DISABLED("Disabled")
 }
 
 enum class CookieMode(val label: String) {
-    BLOCK_THIRD_PARTY("Block 3rd-party cookies"),
-    BLOCK_ALL("Block ALL cookies"),
-    ALLOW_ALL("Allow cookies")
+    BLOCK_THIRD_PARTY("Block third-party cookies"),
+    BLOCK_ALL("Block all cookies"),
+    ALLOW_ALL("Allow all cookies")
 }
 
 /**
@@ -33,10 +34,13 @@ class ShieldEngine(
     var shieldsEnabled: Boolean = true
 
     @Volatile
-    var shieldLevel: ShieldLevel = ShieldLevel.STANDARD
+    var shieldLevel: ShieldLevel = ShieldLevel.AGGRESSIVE
 
     @Volatile
     var cookieMode: CookieMode = CookieMode.BLOCK_THIRD_PARTY
+
+    @Volatile
+    var adblockOnlyMode: Boolean = false
 
     @Volatile
     var httpsUpgradeEnabled: Boolean = true
@@ -51,6 +55,9 @@ class ShieldEngine(
     var blockCookieBannersEnabled: Boolean = true
 
     @Volatile
+    var blockSocialWidgetsEnabled: Boolean = true
+
+    @Volatile
     var blockAdRedirectsEnabled: Boolean = true
 
     @Volatile
@@ -60,13 +67,61 @@ class ShieldEngine(
     var forceH264Enabled: Boolean = true
 
     @Volatile
-    var antiFingerprintEnabled: Boolean = false
+    var antiFingerprintEnabled: Boolean = true
 
     @Volatile
     var blockPopupsEnabled: Boolean = true
 
+    private val customElementSelectors: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     val currentPageBlocked = AtomicInteger(0)
     val totalBlocked = AtomicLong(0)
+
+    fun setCustomElementSelectors(selectors: Set<String>) {
+        customElementSelectors.clear()
+        selectors.forEach { s ->
+            val clean = s.trim()
+            if (isSafeCssSelector(clean)) customElementSelectors.add(clean)
+        }
+    }
+
+    fun getCustomElementSelectors(): Set<String> = customElementSelectors.toSet()
+
+    fun addCustomElementSelector(selector: String): Boolean {
+        val clean = selector.trim()
+        if (!isSafeCssSelector(clean)) return false
+        return customElementSelectors.add(clean)
+    }
+
+    fun loadCustomRulesText(text: String): Int {
+        var added = 0
+        text.lineSequence().forEach { line ->
+            val domain = parseRuleLine(line)
+            if (domain != null && blockedDomains.add(domain)) {
+                added++
+            }
+        }
+        return added
+    }
+
+    fun buildCustomElementBlockScript(isPrivate: Boolean, allowInPrivate: Boolean): String? {
+        if (customElementSelectors.isEmpty()) return null
+        if (isPrivate && !allowInPrivate) return null
+        val joined = customElementSelectors.joinToString(",")
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+        return """
+            (function(){
+              var id='kyros-custom-elements';
+              var old=document.getElementById(id);
+              if(old)old.remove();
+              var s=document.createElement('style');
+              s.id=id;
+              s.textContent="$joined{display:none!important;visibility:hidden!important;height:0!important;margin:0!important;padding:0!important;}";
+              (document.head||document.documentElement).appendChild(s);
+            })();
+        """.trimIndent()
+    }
 
     fun loadDomainsFromStream(input: InputStream): Int {
         var added = 0
@@ -102,7 +157,7 @@ class ShieldEngine(
     fun getAllowlistedHosts(): Set<String> = allowlistedHosts.toSet()
 
     fun isSiteShieldsUp(urlOrHost: String?): Boolean {
-        if (!shieldsEnabled) return false
+        if (!shieldsEnabled || shieldLevel == ShieldLevel.DISABLED) return false
         val host = extractHost(urlOrHost) ?: return true
         return !isHostAllowlisted(host)
     }
@@ -135,7 +190,7 @@ class ShieldEngine(
         pageUrl: String?,
         isSubFrame: Boolean = false
     ): Boolean {
-        if (!shieldsEnabled) return false
+        if (!shieldsEnabled || shieldLevel == ShieldLevel.DISABLED) return false
         val pageHost = extractHost(pageUrl)
         if (pageHost != null && isHostAllowlisted(pageHost)) return false
 
@@ -155,6 +210,11 @@ class ShieldEngine(
 
         val lowerUrl = requestUrl.lowercase(Locale.ROOT)
         val isThirdParty = pageHost != null && !isSameSite(reqHost, pageHost)
+
+        if (blockSocialWidgetsEnabled && isThirdParty && SOCIAL_WIDGET_HOSTS.any { reqHost == it || reqHost.endsWith(".$it") }) {
+            recordBlock()
+            return true
+        }
 
         if (UNAMBIGUOUS_AD_PATHS.any { lowerUrl.contains(it) }) {
             recordBlock()
@@ -188,7 +248,7 @@ class ShieldEngine(
         sourcePageUrl: String?,
         isRedirect: Boolean = false
     ): Boolean {
-        if (!shieldsEnabled || !blockAdRedirectsEnabled) return false
+        if (!shieldsEnabled || shieldLevel == ShieldLevel.DISABLED || !blockAdRedirectsEnabled) return false
         val sourceHost = extractHost(sourcePageUrl)
         if (sourceHost != null && isHostAllowlisted(sourceHost)) return false
 
@@ -235,7 +295,7 @@ class ShieldEngine(
     }
 
     fun upgradeToHttps(url: String): String {
-        if (!shieldsEnabled || !httpsUpgradeEnabled) return url
+        if (!shieldsEnabled || shieldLevel == ShieldLevel.DISABLED || adblockOnlyMode || !httpsUpgradeEnabled) return url
         if (!url.startsWith("http://", ignoreCase = true)) return url
         val host = extractHost(url) ?: return url
         if (!isSiteShieldsUp(host) || isLocalHost(host)) return url
@@ -243,7 +303,7 @@ class ShieldEngine(
     }
 
     fun stripTrackingParams(url: String): String {
-        if (!shieldsEnabled || !stripTrackingEnabled) return url
+        if (!shieldsEnabled || shieldLevel == ShieldLevel.DISABLED || adblockOnlyMode || !stripTrackingEnabled) return url
         val qIndex = url.indexOf('?')
         if (qIndex == -1) return url
 
@@ -713,6 +773,28 @@ class ShieldEngine(
                 lower.contains("/cdn-cgi/challenge-platform") ||
                 lower.contains("/cdn-cgi/turnstile") ||
                 lower.contains("/cdn-cgi/bm/")
+        }
+
+        private val SOCIAL_WIDGET_HOSTS = setOf(
+            "connect.facebook.net",
+            "platform.twitter.com",
+            "platform.x.com",
+            "platform.linkedin.com",
+            "apis.google.com",
+            "assets.pinterest.com",
+            "widgets.pinterest.com",
+            "buttons.github.io"
+        )
+
+        fun isSafeCssSelector(selector: String): Boolean {
+            if (selector.isBlank() || selector.length > 160) return false
+            // Prevent breaking out of the CSS string literal or injecting scripts
+            if (selector.contains('{') || selector.contains('}') ||
+                selector.contains(';') || selector.contains('"') ||
+                selector.contains('<') || selector.contains('>') ||
+                selector.contains('\n') || selector.contains('\r')
+            ) return false
+            return true
         }
 
         private val VIDEO_SEGMENT_CDNS = setOf(

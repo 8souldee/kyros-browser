@@ -35,11 +35,25 @@ class PreferencesStore(context: Context) {
         get() = prefs.getBoolean("shields_enabled", true)
         set(value) = prefs.edit().putBoolean("shields_enabled", value).apply()
 
+    var showBlockedCountBadge: Boolean
+        get() = prefs.getBoolean("show_blocked_badge", true)
+        set(value) = prefs.edit().putBoolean("show_blocked_badge", value).apply()
+
     var shieldLevel: ShieldLevel
-        get() = if (prefs.getString("shield_level", "STANDARD") == "AGGRESSIVE") {
-            ShieldLevel.AGGRESSIVE
-        } else ShieldLevel.STANDARD
+        get() = when (prefs.getString("shield_level", ShieldLevel.AGGRESSIVE.name)) {
+            ShieldLevel.STANDARD.name -> ShieldLevel.STANDARD
+            ShieldLevel.DISABLED.name -> ShieldLevel.DISABLED
+            else -> ShieldLevel.AGGRESSIVE
+        }
         set(value) = prefs.edit().putString("shield_level", value.name).apply()
+
+    var blockScriptsEnabled: Boolean
+        get() = prefs.getBoolean("block_scripts", false)
+        set(value) = prefs.edit().putBoolean("block_scripts", value).apply()
+
+    var antiFingerprintEnabled: Boolean
+        get() = prefs.getBoolean("anti_fingerprint", true)
+        set(value) = prefs.edit().putBoolean("anti_fingerprint", value).apply()
 
     var cookieMode: CookieMode
         get() = when (prefs.getString("cookie_mode", CookieMode.BLOCK_THIRD_PARTY.name)) {
@@ -48,6 +62,38 @@ class PreferencesStore(context: Context) {
             else -> CookieMode.BLOCK_THIRD_PARTY
         }
         set(value) = prefs.edit().putString("cookie_mode", value.name).apply()
+
+    var forgetSiteOnClose: Boolean
+        get() = prefs.getBoolean("forget_site_on_close", false)
+        set(value) = prefs.edit().putBoolean("forget_site_on_close", value).apply()
+
+    var storeBrokenReportContact: Boolean
+        get() = prefs.getBoolean("store_broken_contact", true)
+        set(value) = prefs.edit().putBoolean("store_broken_contact", value).apply()
+
+    var brokenReportContact: String
+        get() = prefs.getString("broken_contact_value", "") ?: ""
+        set(value) = prefs.edit().putString("broken_contact_value", value.trim()).apply()
+
+    var allowElementBlockInPrivate: Boolean
+        get() = prefs.getBoolean("allow_element_block_private", false)
+        set(value) = prefs.edit().putBoolean("allow_element_block_private", value).apply()
+
+    var adblockOnlyMode: Boolean
+        get() = prefs.getBoolean("adblock_only_mode", false)
+        set(value) = prefs.edit().putBoolean("adblock_only_mode", value).apply()
+
+    var blockSocialWidgetsEnabled: Boolean
+        get() = prefs.getBoolean("block_social_widgets", true)
+        set(value) = prefs.edit().putBoolean("block_social_widgets", value).apply()
+
+    var customElementSelectors: Set<String>
+        get() = prefs.getStringSet("custom_element_selectors", emptySet())?.toSet() ?: emptySet()
+        set(value) = prefs.edit().putStringSet("custom_element_selectors", value).apply()
+
+    var customFilterRulesText: String
+        get() = prefs.getString("custom_filter_rules_text", "") ?: ""
+        set(value) = prefs.edit().putString("custom_filter_rules_text", value).apply()
 
     var audioPreset: AudioPreset
         get() = when (prefs.getString("audio_preset", AudioPreset.CINEMA.name)) {
@@ -82,15 +128,9 @@ class PreferencesStore(context: Context) {
         get() = prefs.getBoolean("yt_ad_skipper", true)
         set(value) = prefs.edit().putBoolean("yt_ad_skipper", value).apply()
 
-    // Forces H.264 (hardware decoded) instead of CPU-heavy AV1/VP9 on budget 2021 TVs
     var forceH264Enabled: Boolean
         get() = prefs.getBoolean("force_h264", true)
         set(value) = prefs.edit().putBoolean("force_h264", value).apply()
-
-    // Default false so strict bot checks & video players never break on navigator descriptor tampering
-    var antiFingerprintEnabled: Boolean
-        get() = prefs.getBoolean("anti_fingerprint", false)
-        set(value) = prefs.edit().putBoolean("anti_fingerprint", value).apply()
 
     var blockPopupsEnabled: Boolean
         get() = prefs.getBoolean("block_popups", true)

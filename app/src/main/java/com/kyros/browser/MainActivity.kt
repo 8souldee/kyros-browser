@@ -108,22 +108,9 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         prefs = PreferencesStore(this)
-        shieldEngine = ShieldEngine().apply {
-            shieldsEnabled = prefs.shieldsEnabled
-            shieldLevel = prefs.shieldLevel
-            cookieMode = prefs.cookieMode
-            httpsUpgradeEnabled = prefs.httpsUpgradeEnabled
-            stripTrackingEnabled = prefs.stripTrackingEnabled
-            cosmeticFilterEnabled = prefs.cosmeticFilterEnabled
-            blockCookieBannersEnabled = prefs.blockCookieBannersEnabled
-            blockAdRedirectsEnabled = prefs.blockAdRedirectsEnabled
-            ytAdSkipperEnabled = prefs.ytAdSkipperEnabled
-            forceH264Enabled = prefs.forceH264Enabled
-            antiFingerprintEnabled = prefs.antiFingerprintEnabled
-            blockPopupsEnabled = prefs.blockPopupsEnabled
-            setInitialTotalBlocked(prefs.totalBlocked)
-            setAllowlistedHosts(prefs.allowlistedHosts)
-        }
+        shieldEngine = ShieldEngine()
+        syncShieldSettingsFromPrefs()
+        shieldEngine.setInitialTotalBlocked(prefs.totalBlocked)
         tabManager = TabManager(this)
         vaultManager = CloudVaultManager(this, prefs)
         historyManager = HistoryManager(this)
@@ -508,7 +495,7 @@ class MainActivity : AppCompatActivity() {
             isFocusableInTouchMode = true
 
             settings.apply {
-                javaScriptEnabled = true
+                javaScriptEnabled = !prefs.blockScriptsEnabled
                 domStorageEnabled = true
                 databaseEnabled = false
                 offscreenPreRaster = false
@@ -549,6 +536,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyCookiePolicy(wv: WebView?) {
         val cm = CookieManager.getInstance()
+        if (shieldEngine.adblockOnlyMode) {
+            cm.setAcceptCookie(true)
+            wv?.let { cm.setAcceptThirdPartyCookies(it, true) }
+            return
+        }
         when (shieldEngine.cookieMode) {
             CookieMode.BLOCK_ALL -> {
                 cm.setAcceptCookie(false)
@@ -755,20 +747,45 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun injectPrivacyShims(view: WebView?) {
-        if (view == null || !shieldEngine.isSiteShieldsUp(currentPageUrl)) return
+        if (view == null || prefs.blockScriptsEnabled || !shieldEngine.isSiteShieldsUp(currentPageUrl)) return
         if (ShieldEngine.isCloudflareVerificationUrl(currentPageUrl)) return
-        view.evaluateJavascript(shieldEngine.buildPrivacyShimScript(), null)
+        if (!shieldEngine.adblockOnlyMode) {
+            view.evaluateJavascript(shieldEngine.buildPrivacyShimScript(), null)
+        }
         if (shieldEngine.ytAdSkipperEnabled && ShieldEngine.isYouTubeUrl(currentPageUrl)) {
             view.evaluateJavascript(shieldEngine.buildYouTubeAdSkipScript(), null)
         }
     }
 
     private fun injectCosmeticFilter(view: WebView?) {
-        if (view == null || !shieldEngine.cosmeticFilterEnabled || !shieldEngine.isSiteShieldsUp(currentPageUrl)) {
+        if (view == null || prefs.blockScriptsEnabled || !shieldEngine.isSiteShieldsUp(currentPageUrl)) {
             return
         }
         if (ShieldEngine.isCloudflareVerificationUrl(currentPageUrl)) return
-        view.evaluateJavascript(shieldEngine.buildCosmeticHideScript(), null)
+        if (shieldEngine.cosmeticFilterEnabled) {
+            view.evaluateJavascript(shieldEngine.buildCosmeticHideScript(), null)
+        }
+        val customJs = shieldEngine.buildCustomElementBlockScript(
+            isPrivate = tabManager.activeTab.isPrivate,
+            allowInPrivate = prefs.allowElementBlockInPrivate
+        )
+        if (customJs != null) {
+            view.evaluateJavascript(customJs, null)
+        }
+    }
+
+    private fun forgetClosedSiteIfNeeded(previousUrl: String, nextUrl: String? = null) {
+        if (!prefs.forgetSiteOnClose) return
+        val prevHost = ShieldEngine.extractHost(previousUrl) ?: return
+        val nextHost = ShieldEngine.extractHost(nextUrl)
+        if (nextHost != null && ShieldEngine.isSameSite(prevHost, nextHost)) return
+        try {
+            android.webkit.WebStorage.getInstance().deleteOrigin("https://$prevHost")
+            android.webkit.WebStorage.getInstance().deleteOrigin("http://$prevHost")
+            CookieManager.getInstance().removeSessionCookies(null)
+            CookieManager.getInstance().flush()
+        } catch (_: Exception) {
+        }
     }
 
     private fun openInput(raw: String) {
@@ -790,6 +807,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val cleanUrl = shieldEngine.sanitizeNavigationUrl(rawUrl)
+        forgetClosedSiteIfNeeded(currentPageUrl, cleanUrl)
         currentPageUrl = cleanUrl
         tabManager.updateActive(url = cleanUrl, title = cleanUrl, scrollY = 0)
         rootContainer.setBackgroundColor(getColor(R.color.bg_black))
@@ -802,6 +820,7 @@ class MainActivity : AppCompatActivity() {
         webViewContainer.animate().alpha(1f).setDuration(180L).start()
         urlBar.setText(cleanUrl)
         val wv = ensureWebView()
+        wv.settings.javaScriptEnabled = !prefs.blockScriptsEnabled
         wv.resumeTimers()
         wv.loadUrl(cleanUrl)
         if (ShieldEngine.isMajorVideoSite(cleanUrl)) {
@@ -827,6 +846,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showDashboard() {
+        forgetClosedSiteIfNeeded(currentPageUrl, null)
         webView?.let {
             tabManager.updateActive(scrollY = it.scrollY)
             it.stopLoading()
@@ -863,7 +883,11 @@ class MainActivity : AppCompatActivity() {
         val pageUp = shieldEngine.isSiteShieldsUp(currentPageUrl)
         val count = shieldEngine.currentPageBlocked.get()
         val tag = if (shieldEngine.shieldLevel == ShieldLevel.AGGRESSIVE) "⚡" else "🛡"
-        btnShields.text = if (pageUp) "$tag $count" else "🛡 OFF"
+        btnShields.text = when {
+            !pageUp -> "🛡 OFF"
+            prefs.showBlockedCountBadge -> "$tag $count"
+            else -> tag
+        }
         btnShields.setTextColor(
             if (pageUp) getColor(R.color.kyros_coral) else getColor(R.color.text_secondary)
         )
@@ -1148,11 +1172,50 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this, R.style.KyrosDialogTheme)
             .setTitle("🛡 Kyros Shield Controls")
             .setView(ScrollView(this).apply { addView(container) })
-            .setPositiveButton("Reload Page") { _, _ ->
+            .setPositiveButton("All Shields Settings") { _, _ ->
+                startActivity(Intent(this, ShieldsSettingsActivity::class.java))
+            }
+            .setNeutralButton("Report Site") { _, _ -> showReportBrokenSiteDialog() }
+            .setNegativeButton("Reload & Close") { _, _ ->
                 if (currentPageUrl != TabSnapshot.HOME_URL) webView?.reload()
             }
-            .setNeutralButton("Cookie Mode") { _, _ -> showCookieModePicker() }
-            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showReportBrokenSiteDialog() {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(14), dp(22), dp(8))
+        }
+        val info = TextView(this).apply {
+            text = "Reporting: ${ShieldEngine.extractHost(currentPageUrl) ?: currentPageUrl}\n" +
+                if (prefs.storeBrokenReportContact) {
+                    "Contact info is saved locally for future reports."
+                } else {
+                    "Saving contact info is OFF in Shields Settings."
+                }
+            setTextColor(getColor(R.color.text_secondary))
+            textSize = 12f
+        }
+        val contactIn = EditText(this).apply {
+            hint = "Optional contact (email or handle)"
+            if (prefs.storeBrokenReportContact) setText(prefs.brokenReportContact)
+            setTextColor(getColor(R.color.text_primary))
+            setHintTextColor(getColor(R.color.text_secondary))
+        }
+        layout.addView(info)
+        if (prefs.storeBrokenReportContact) layout.addView(contactIn)
+
+        AlertDialog.Builder(this, R.style.KyrosDialogTheme)
+            .setTitle("Report Broken Site")
+            .setView(layout)
+            .setPositiveButton("Save Locally") { _, _ ->
+                if (prefs.storeBrokenReportContact) {
+                    prefs.brokenReportContact = contactIn.text.toString()
+                }
+                Toast.makeText(this, "Saved broken site note locally (no telemetry sent).", Toast.LENGTH_LONG).show()
+            }
+            .setNegativeButton("Cancel", null)
             .show()
     }
 
@@ -1449,6 +1512,7 @@ class MainActivity : AppCompatActivity() {
     private fun showSettingsDialog() {
         val currentEngine = SearchEngines.byId(prefs.searchEngineId)
         val options = arrayOf(
+            "🛡 Shields Settings (Full Panel)",
             "Search Engine: ${currentEngine.label}",
             "Audio Boost & TV Volume: ${prefs.audioPreset.label}",
             "Smooth Video (H.264 HW): ${if (shieldEngine.forceH264Enabled) "ON" else "OFF"}",
@@ -1471,9 +1535,10 @@ class MainActivity : AppCompatActivity() {
             .setTitle("⚙ Kyros Settings")
             .setItems(options) { _, which ->
                 when (which) {
-                    0 -> showSearchEnginePicker()
-                    1 -> showAudioControlDialog()
-                    2 -> {
+                    0 -> startActivity(Intent(this, ShieldsSettingsActivity::class.java))
+                    1 -> showSearchEnginePicker()
+                    2 -> showAudioControlDialog()
+                    3 -> {
                         val next = !shieldEngine.forceH264Enabled
                         shieldEngine.forceH264Enabled = next
                         prefs.forceH264Enabled = next
@@ -1483,21 +1548,21 @@ class MainActivity : AppCompatActivity() {
                             Toast.LENGTH_SHORT
                         ).show()
                     }
-                    3 -> showFindOnPageDialog()
-                    4 -> webView?.findNext(true)
-                    5 -> showZoomPicker()
-                    6 -> applyNightDimmer(!prefs.nightDimmerEnabled, showToast = true)
-                    7 -> showHistoryDialog()
-                    8 -> openInExternalPlayer()
-                    9 -> showCookieModePicker()
-                    10 -> bookmarkCurrentPage()
-                    11 -> {
+                    4 -> showFindOnPageDialog()
+                    5 -> webView?.findNext(true)
+                    6 -> showZoomPicker()
+                    7 -> applyNightDimmer(!prefs.nightDimmerEnabled, showToast = true)
+                    8 -> showHistoryDialog()
+                    9 -> openInExternalPlayer()
+                    10 -> showCookieModePicker()
+                    11 -> bookmarkCurrentPage()
+                    12 -> {
                         prefs.desktopUserAgent = !prefs.desktopUserAgent
                         webView?.settings?.userAgentString =
                             if (prefs.desktopUserAgent) DESKTOP_UA else cleanMobileUa.ifEmpty { MOBILE_UA }
                         Toast.makeText(this, "User-Agent updated. Reload page.", Toast.LENGTH_SHORT).show()
                     }
-                    12 -> {
+                    13 -> {
                         prefs.cursorEnabledByDefault = !prefs.cursorEnabledByDefault
                         Toast.makeText(
                             this,
@@ -1505,7 +1570,7 @@ class MainActivity : AppCompatActivity() {
                             Toast.LENGTH_SHORT
                         ).show()
                     }
-                    13 -> {
+                    14 -> {
                         prefs.clearOnExit = !prefs.clearOnExit
                         Toast.makeText(
                             this,
@@ -1513,8 +1578,8 @@ class MainActivity : AppCompatActivity() {
                             Toast.LENGTH_SHORT
                         ).show()
                     }
-                    14 -> updateRemoteBlocklist()
-                    15 -> boostRamNow()
+                    15 -> updateRemoteBlocklist()
+                    16 -> boostRamNow()
                 }
             }
             .setNegativeButton("Close", null)
@@ -1666,8 +1731,38 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun syncShieldSettingsFromPrefs() {
+        shieldEngine.apply {
+            shieldsEnabled = prefs.shieldsEnabled && prefs.shieldLevel != ShieldLevel.DISABLED
+            shieldLevel = prefs.shieldLevel
+            cookieMode = prefs.cookieMode
+            adblockOnlyMode = prefs.adblockOnlyMode
+            httpsUpgradeEnabled = prefs.httpsUpgradeEnabled
+            stripTrackingEnabled = prefs.stripTrackingEnabled
+            cosmeticFilterEnabled = prefs.cosmeticFilterEnabled
+            blockCookieBannersEnabled = prefs.blockCookieBannersEnabled
+            blockSocialWidgetsEnabled = prefs.blockSocialWidgetsEnabled
+            blockAdRedirectsEnabled = prefs.blockAdRedirectsEnabled
+            ytAdSkipperEnabled = prefs.ytAdSkipperEnabled
+            forceH264Enabled = prefs.forceH264Enabled
+            antiFingerprintEnabled = prefs.antiFingerprintEnabled
+            blockPopupsEnabled = prefs.blockPopupsEnabled
+            setAllowlistedHosts(prefs.allowlistedHosts)
+            setCustomElementSelectors(prefs.customElementSelectors)
+            if (prefs.customFilterRulesText.isNotBlank()) {
+                loadCustomRulesText(prefs.customFilterRulesText)
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        syncShieldSettingsFromPrefs()
+        webView?.let { wv ->
+            wv.settings.javaScriptEnabled = !prefs.blockScriptsEnabled
+            applyCookiePolicy(wv)
+        }
+        updateShieldBadge()
         webView?.resumeTimers()
         webView?.onResume()
         if (homeDashboard.visibility == View.VISIBLE) {

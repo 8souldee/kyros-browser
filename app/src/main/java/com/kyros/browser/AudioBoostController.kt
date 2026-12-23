@@ -73,7 +73,7 @@ class AudioBoostController(context: Context? = null) {
             )
         }
 
-        var enabledAny = false
+        var enabledAny: Boolean
         try {
             when (preset) {
                 AudioPreset.CINEMA -> {

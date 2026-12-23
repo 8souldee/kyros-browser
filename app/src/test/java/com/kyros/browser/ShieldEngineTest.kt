@@ -245,4 +245,42 @@ class ShieldEngineTest {
         assertTrue(engine.shouldBlockRequest("https://cdn.other.net/ima3.js", "https://news.example.com"))
         assertTrue(engine.shouldBlockRequest("https://cdn.other.net/get_midroll_info", "https://m.youtube.com"))
     }
+
+    @Test
+    fun shieldsSettingsModesAndCustomRulesWork() {
+        val engine = createEngine()
+
+        // ShieldLevel.DISABLED allows everything
+        engine.shieldLevel = ShieldLevel.DISABLED
+        assertFalse(engine.shouldBlockRequest("https://doubleclick.net/ad.js", "https://news.example.com"))
+        assertFalse(engine.shouldBlockNavigation("https://popads.net/go", "https://news.example.com"))
+
+        // Adblock-Only mode disables HTTPS upgrade & tracking parameter stripping
+        engine.shieldLevel = ShieldLevel.AGGRESSIVE
+        engine.adblockOnlyMode = true
+        assertEquals("http://example.org/page", engine.upgradeToHttps("http://example.org/page"))
+        assertEquals("https://example.org/?utm_source=x", engine.stripTrackingParams("https://example.org/?utm_source=x"))
+        assertTrue(engine.shouldBlockRequest("https://doubleclick.net/ad.js", "https://news.example.com"))
+        engine.adblockOnlyMode = false
+
+        // Social widgets filter
+        engine.blockSocialWidgetsEnabled = true
+        assertTrue(engine.shouldBlockRequest("https://platform.twitter.com/widgets.js", "https://news.example.com"))
+        engine.blockSocialWidgetsEnabled = false
+        assertFalse(engine.shouldBlockRequest("https://platform.twitter.com/widgets.js", "https://news.example.com"))
+
+        // Custom CSS selector safety & private window gate
+        assertTrue(ShieldEngine.isSafeCssSelector(".popup-banner"))
+        assertFalse(ShieldEngine.isSafeCssSelector("div{color:red};<script>"))
+        assertTrue(engine.addCustomElementSelector(".annoying-bar"))
+        assertNull(engine.buildCustomElementBlockScript(isPrivate = true, allowInPrivate = false))
+        assertTrue(engine.buildCustomElementBlockScript(isPrivate = true, allowInPrivate = true)!!.contains(".annoying-bar"))
+        assertTrue(engine.buildCustomElementBlockScript(isPrivate = false, allowInPrivate = false)!!.contains(".annoying-bar"))
+
+        // Custom domain rules text loader
+        val added = engine.loadCustomRulesText("my-custom-ad.biz\n# ignore\n0.0.0.0 second-ad.net")
+        assertEquals(2, added)
+        assertTrue(engine.isDomainBlocked("sub.my-custom-ad.biz"))
+        assertTrue(engine.isDomainBlocked("second-ad.net"))
+    }
 }
