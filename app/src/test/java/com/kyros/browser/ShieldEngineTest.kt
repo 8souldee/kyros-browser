@@ -127,13 +127,27 @@ class ShieldEngineTest {
     }
 
     @Test
-    fun generatesCosmeticCookieBannerAndAntiFingerprintScripts() {
+    fun parsesWildcardDomainsAndBlocksAdRedirects() {
+        assertEquals("doubleclick.net", ShieldEngine.parseRuleLine("*.doubleclick.net"))
+        assertEquals("otieu.com", ShieldEngine.parseRuleLine("*.otieu.com"))
+
+        val engine = createEngine()
+        assertTrue(engine.shouldBlockNavigation("https://serve.popads.net/go", "https://stream.example.com", isRedirect = false))
+        assertTrue(engine.shouldBlockNavigation("https://random-ad-host.xyz/afu.php?zoneid=123", "https://stream.example.com", isRedirect = true))
+        assertTrue(engine.shouldBlockNavigation("https://random-ad-host.xyz/click.php?subid=abc", "https://stream.example.com", isRedirect = false))
+        assertFalse(engine.shouldBlockNavigation("https://stream.example.com/watch/movie-1", "https://stream.example.com", isRedirect = false))
+        assertFalse(engine.shouldBlockNavigation("https://en.wikipedia.org/wiki/Cinema", "https://stream.example.com", isRedirect = false))
+    }
+
+    @Test
+    fun generatesCosmeticCookieBannerAndAntiPopunderScripts() {
         val engine = createEngine()
         val cosmetic = engine.buildCosmeticHideScript()
         assertTrue(cosmetic.contains("adsbygoogle"))
         assertTrue(cosmetic.contains("onetrust-consent-sdk"))
         assertTrue(cosmetic.contains("CybotCookiebotDialog"))
-        assertTrue(cosmetic.contains("overflow:auto!important"))
+        assertTrue(cosmetic.contains("overflow-y:auto!important"))
+        assertFalse(cosmetic.contains("position:static!important"))
 
         val shim = engine.buildPrivacyShimScript(
             blockPopups = true,
@@ -142,8 +156,10 @@ class ShieldEngineTest {
         )
         assertTrue(shim.contains("globalPrivacyControl"))
         assertTrue(shim.contains("window.open"))
+        assertTrue(shim.contains("atOptions"))
+        assertTrue(shim.contains("cleanOverlays"))
         assertTrue(shim.contains("document,'cookie'"))
         assertTrue(shim.contains("deviceMemory"))
-        assertTrue(shim.contains("getImageData"))
+        assertFalse(shim.contains("getImageData"))
     }
 }

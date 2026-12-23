@@ -203,10 +203,18 @@ class CloudVaultManager(
                 }
             }
             conn.disconnect()
+            prefs.lastBlocklistSyncMs = System.currentTimeMillis()
             SyncResult(true, "Updated $written validated rules (${formatBytes(outFile.length())}).")
         } catch (e: Exception) {
             SyncResult(false, "Blocklist error: ${e.message ?: "Download failed"}")
         }
+    }
+
+    fun isBlocklistStale(): Boolean {
+        val f = File(context.filesDir, "custom_shield_domains.txt")
+        if (!f.exists() || f.length() < 10_000L) return true
+        val ageMs = System.currentTimeMillis() - prefs.lastBlocklistSyncMs
+        return ageMs > BLOCKLIST_REFRESH_INTERVAL_MS
     }
 
     private fun applyAuth(conn: HttpURLConnection) {
@@ -229,8 +237,9 @@ class CloudVaultManager(
     }
 
     companion object {
-        private const val MAX_BLOCKLIST_LINES = 60_000
+        private const val MAX_BLOCKLIST_LINES = 90_000
         private const val MAX_BLOCKLIST_BYTES = 4L * 1024L * 1024L
         private const val MAX_BACKUP_CHARS = 256_000
+        private const val BLOCKLIST_REFRESH_INTERVAL_MS = 24L * 60L * 60L * 1000L
     }
 }

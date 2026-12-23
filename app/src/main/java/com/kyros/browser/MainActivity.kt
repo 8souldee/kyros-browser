@@ -95,6 +95,7 @@ class MainActivity : AppCompatActivity() {
             stripTrackingEnabled = prefs.stripTrackingEnabled
             cosmeticFilterEnabled = prefs.cosmeticFilterEnabled
             blockCookieBannersEnabled = prefs.blockCookieBannersEnabled
+            blockAdRedirectsEnabled = prefs.blockAdRedirectsEnabled
             antiFingerprintEnabled = prefs.antiFingerprintEnabled
             blockPopupsEnabled = prefs.blockPopupsEnabled
             setInitialTotalBlocked(prefs.totalBlocked)
@@ -110,7 +111,7 @@ class MainActivity : AppCompatActivity() {
         renderSpeedDial()
         refreshDashboardStats()
 
-        // Load blocklists off the UI thread so startup is instant on 1 GB RAM TVs
+        // Load built-in + cached blocklists off the UI thread, then auto-sync OISD Small (~69K rules)
         ioExecutor.execute {
             val builtIn = assets.open("shield_domains.txt").use { shieldEngine.loadDomainsFromStream(it) }
             val extraFile = File(filesDir, "custom_shield_domains.txt")
@@ -121,6 +122,17 @@ class MainActivity : AppCompatActivity() {
                 val mode = shieldEngine.shieldLevel.label
                 tvEngineStatus.text =
                     "Kyros Shields ($mode • ${builtIn + extra} rules) • MENU: Cursor/Toolbar • BACK: Previous"
+            }
+            if (vaultManager.isBlocklistStale() && prefs.customBlocklistUrl.startsWith("https://", true)) {
+                val sync = vaultManager.downloadBlocklistUpdate(prefs.customBlocklistUrl)
+                if (sync.success && extraFile.exists()) {
+                    extraFile.inputStream().use { shieldEngine.loadDomainsFromStream(it) }
+                    val totalRules = shieldEngine.domainCount()
+                    mainHandler.post {
+                        tvEngineStatus.text =
+                            "Kyros Shields (${shieldEngine.shieldLevel.label} • $totalRules live rules) • MENU: Cursor/Toolbar"
+                    }
+                }
             }
         }
 
@@ -270,9 +282,7 @@ class MainActivity : AppCompatActivity() {
                 builtInZoomControls = false
                 displayZoomControls = false
                 cacheMode = WebSettings.LOAD_DEFAULT
-                if (prefs.desktopUserAgent) {
-                    userAgentString = DESKTOP_UA
-                }
+                userAgentString = if (prefs.desktopUserAgent) DESKTOP_UA else MOBILE_UA
             }
 
             applyCookiePolicy(this)
@@ -327,7 +337,11 @@ class MainActivity : AppCompatActivity() {
         ): Boolean {
             val rawUrl = request?.url?.toString() ?: return false
             if (!shieldEngine.isAllowedNavigationScheme(rawUrl)) {
-                // Block unsafe schemes (javascript:, file:, content:, intent:, etc.)
+                return true
+            }
+            if (shieldEngine.shouldBlockNavigation(rawUrl, currentPageUrl, request.isRedirect)) {
+                throttledBadgeRefresh()
+                Toast.makeText(this@MainActivity, "🛡 Blocked ad redirect", Toast.LENGTH_SHORT).show()
                 return true
             }
             val clean = shieldEngine.sanitizeNavigationUrl(rawUrl)
@@ -338,12 +352,40 @@ class MainActivity : AppCompatActivity() {
             return false
         }
 
+        override fun onReceivedError(
+            view: WebView?,
+            request: WebResourceRequest?,
+            error: android.webkit.WebResourceError?
+        ) {
+            if (request?.isForMainFrame != true) return
+            val failedUrl = request.url?.toString() ?: currentPageUrl
+            val host = PhoneBridgeServer.escapeHtml(ShieldEngine.extractHost(failedUrl) ?: failedUrl)
+            val reason = PhoneBridgeServer.escapeHtml(error?.description?.toString() ?: "Connection failed")
+            val safeRetry = PhoneBridgeServer.escapeHtml(failedUrl)
+            val html = """
+                <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+                <style>
+                  body{background:#0B0B12;color:#F5F6FA;font-family:sans-serif;padding:42px 24px;text-align:center}
+                  .box{max-width:560px;margin:0 auto;background:#161624;border:1px solid #2E2E4A;border-radius:16px;padding:28px}
+                  h2{color:#FB542B;margin:0 0 8px}p{color:#9CA3B8;line-height:1.5;font-size:15px}
+                  .code{background:#0F0F1A;color:#F5F6FA;padding:10px 14px;border-radius:8px;font-family:monospace;font-size:13px;margin:14px 0}
+                  a{display:inline-block;margin-top:12px;padding:12px 24px;border-radius:10px;background:#7C5CFF;color:#fff;text-decoration:none;font-weight:bold}
+                </style></head><body><div class="box">
+                  <h2>Can't load $host</h2>
+                  <div class="code">$reason</div>
+                  <p>Possible causes: ISP/DNS block, site is down or changed domains, no internet, or strict network firewall.<br>Try opening the same link on your phone over the same Wi-Fi to confirm.</p>
+                  <a href="$safeRetry">Retry</a>
+                </div></body></html>
+            """.trimIndent()
+            view?.loadDataWithBaseURL(null, html, "text/html", "UTF-8", failedUrl)
+            progressBar.visibility = View.GONE
+        }
+
         override fun onReceivedSslError(
             view: WebView?,
             handler: SslErrorHandler?,
             error: SslError?
         ) {
-            // Strict TLS security: never silently ignore invalid SSL certificates!
             handler?.cancel()
             val host = ShieldEngine.extractHost(error?.url) ?: "this site"
             Toast.makeText(
@@ -680,11 +722,15 @@ class MainActivity : AppCompatActivity() {
             prefs.shieldsEnabled = it
             updateShieldBadge()
         }
+        addToggle("Block Ad Redirects & Popunders", shieldEngine.blockAdRedirectsEnabled) {
+            shieldEngine.blockAdRedirectsEnabled = it
+            prefs.blockAdRedirectsEnabled = it
+        }
         addToggle("Block Cookie Banners & GDPR Popups", shieldEngine.blockCookieBannersEnabled) {
             shieldEngine.blockCookieBannersEnabled = it
             prefs.blockCookieBannersEnabled = it
         }
-        addToggle("Anti-Fingerprinting Shield (Canvas/CPU/RAM)", shieldEngine.antiFingerprintEnabled) {
+        addToggle("Anti-Fingerprinting Shield (CPU/RAM/Battery)", shieldEngine.antiFingerprintEnabled) {
             shieldEngine.antiFingerprintEnabled = it
             prefs.antiFingerprintEnabled = it
         }
@@ -983,7 +1029,7 @@ class MainActivity : AppCompatActivity() {
                     3 -> {
                         prefs.desktopUserAgent = !prefs.desktopUserAgent
                         webView?.settings?.userAgentString =
-                            if (prefs.desktopUserAgent) DESKTOP_UA else null
+                            if (prefs.desktopUserAgent) DESKTOP_UA else MOBILE_UA
                         Toast.makeText(this, "User-Agent updated. Reload page.", Toast.LENGTH_SHORT).show()
                     }
                     4 -> {
@@ -1192,6 +1238,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val MOBILE_UA =
+            "Mozilla/5.0 (Linux; Android 11; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
         private const val DESKTOP_UA =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
     }

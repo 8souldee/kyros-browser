@@ -21,11 +21,9 @@ enum class CookieMode(val label: String) {
 }
 
 /**
- * Kyros Browser Shields — high-speed, Brave-inspired ad, tracker, cookie-banner,
- * popunder, crypto-miner, and fingerprinting protection tuned for 1 GB RAM Android 11 TVs.
- *
- * Uses O(1) domain suffix lookup instead of heavy regex engines so interception adds
- * near-zero CPU/RAM overhead on Cortex-A53/A55 TV chips.
+ * Kyros Browser Shields — high-speed ad, tracker, cookie-banner, popunder,
+ * redirect-hijack, invisible-overlay, crypto-miner, and fingerprinting shield
+ * tuned for 1 GB RAM Android 11 TVs.
  */
 class ShieldEngine(
     private val blockedDomains: MutableSet<String> = ConcurrentHashMap.newKeySet(),
@@ -51,6 +49,9 @@ class ShieldEngine(
 
     @Volatile
     var blockCookieBannersEnabled: Boolean = true
+
+    @Volatile
+    var blockAdRedirectsEnabled: Boolean = true
 
     @Volatile
     var antiFingerprintEnabled: Boolean = true
@@ -153,12 +154,49 @@ class ShieldEngine(
             return true
         }
 
-        // Aggressive mode (like Brave Shields Aggressive): also block third-party ad/tracker
-        // iframes and third-party analytics/beacon/JS calls aggressively.
+        // Aggressive mode: block third-party tracking scripts and unknown third-party iframes
         if (shieldLevel == ShieldLevel.AGGRESSIVE && isThirdParty) {
             val isScriptOrBeacon = AGGRESSIVE_3P_PATTERNS.any { lowerUrl.contains(it) }
             val isUnknownThirdPartyFrame = isSubFrame && !isTrustedCdnHost(reqHost)
             if (isScriptOrBeacon || isUnknownThirdPartyFrame) {
+                recordBlock()
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /**
+     * Blocks top-level popunder navigations, click-hijack redirects, and known ad domains
+     * triggered when users tap Play buttons or invisible overlays on streaming sites.
+     */
+    fun shouldBlockNavigation(
+        targetUrl: String,
+        sourcePageUrl: String?,
+        isRedirect: Boolean = false
+    ): Boolean {
+        if (!shieldsEnabled || !blockAdRedirectsEnabled) return false
+        val sourceHost = extractHost(sourcePageUrl)
+        if (sourceHost != null && isHostAllowlisted(sourceHost)) return false
+
+        val targetHost = extractHost(targetUrl) ?: return false
+        if (isLocalHost(targetHost)) return false
+
+        // Always block top-level navigation to any known ad/popunder/tracker/malvertising domain
+        if (isDomainBlocked(targetHost)) {
+            recordBlock()
+            return true
+        }
+
+        val lowerUrl = targetUrl.lowercase(Locale.ROOT)
+        val isCrossSite = sourceHost != null && !isSameSite(targetHost, sourceHost)
+
+        // Block suspicious cross-site redirect/popunder URL fingerprints
+        if (isCrossSite && (isRedirect || REDIRECT_AD_PATTERNS.any { lowerUrl.contains(it) })) {
+            if (REDIRECT_AD_PATTERNS.any { lowerUrl.contains(it) } ||
+                AD_QUERY_MARKERS.any { lowerUrl.contains(it) }
+            ) {
                 recordBlock()
                 return true
             }
@@ -184,9 +222,6 @@ class ShieldEngine(
         totalBlocked.incrementAndGet()
     }
 
-    /**
-     * Upgrades http:// URLs to https:// except for LAN / loopback hosts.
-     */
     fun upgradeToHttps(url: String): String {
         if (!shieldsEnabled || !httpsUpgradeEnabled) return url
         if (!url.startsWith("http://", ignoreCase = true)) return url
@@ -195,9 +230,6 @@ class ShieldEngine(
         return "https://" + url.substring(7)
     }
 
-    /**
-     * Strips cross-site tracking query parameters like utm_*, fbclid, gclid, si, mc_eid.
-     */
     fun stripTrackingParams(url: String): String {
         if (!shieldsEnabled || !stripTrackingEnabled) return url
         val qIndex = url.indexOf('?')
@@ -228,13 +260,11 @@ class ShieldEngine(
         return url
     }
 
-    /** Only http:// and https:// top-level navigations are permitted for safety. */
     fun isAllowedNavigationScheme(url: String): Boolean {
         val lower = url.trim().lowercase(Locale.ROOT)
         return lower.startsWith("https://") || lower.startsWith("http://")
     }
 
-    /** Estimated bandwidth saved (~42 KB average per blocked ad/tracker/CMP bundle). */
     fun estimatedDataSavedLabel(count: Long = totalBlocked.get()): String {
         val bytes = count * 42_000L
         return when {
@@ -244,7 +274,6 @@ class ShieldEngine(
         }
     }
 
-    /** Estimated load time saved (~60 ms per blocked request on budget TV hardware). */
     fun estimatedTimeSavedLabel(count: Long = totalBlocked.get()): String {
         val secs = (count * 60L) / 1000L
         return when {
@@ -255,7 +284,8 @@ class ShieldEngine(
     }
 
     /**
-     * Lightweight cosmetic CSS collapsing empty ad slots AND cookie consent nag banners.
+     * Lightweight cosmetic CSS collapsing empty ad slots, sticky ad bars, and cookie banners.
+     * Avoids forcing position:static on html/body so fullscreen video players keep working cleanly.
      */
     fun buildCosmeticHideScript(): String {
         val selectors = mutableListOf(
@@ -263,11 +293,15 @@ class ShieldEngine(
             ".adsbygoogle",
             "[id^='google_ads_']",
             "[id^='div-gpt-ad']",
+            "[id^='container-']",
             ".ad-banner",
             ".ad-container",
             ".ad-wrapper",
             ".ad-slot",
             ".ad-box",
+            ".ad-sticky",
+            ".sticky-ad",
+            ".floating-ad",
             ".advertisement",
             ".sponsored-content",
             ".sponsored-post",
@@ -277,6 +311,8 @@ class ShieldEngine(
             ".OUTBRAIN",
             ".mgid",
             ".popup-overlay-ad",
+            ".popunder",
+            ".ads-overlay",
             "[data-ad-slot]",
             "[data-testid='ad-container']",
             "iframe[src*='doubleclick.net']",
@@ -285,6 +321,11 @@ class ShieldEngine(
             "iframe[src*='taboola.com']",
             "iframe[src*='outbrain.com']",
             "iframe[src*='popads.net']",
+            "iframe[src*='adsterra']",
+            "iframe[src*='highperformanceformat']",
+            "iframe[src*='profitableratecpm']",
+            "iframe[src*='exoclick']",
+            "iframe[src*='magsrv']",
             "iframe[id^='google_ads_']",
             "ytd-display-ad-renderer",
             "ytd-promoted-sparkles-web-renderer",
@@ -301,7 +342,7 @@ class ShieldEngine(
         val css = selectors.joinToString(",") +
             "{display:none!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important;height:0!important;min-height:0!important;margin:0!important;padding:0!important;}"
         val unlockScroll = if (blockCookieBannersEnabled) {
-            "html,body{overflow:auto!important;position:static!important;}"
+            "body{overflow-y:auto!important;}"
         } else ""
 
         return """
@@ -316,11 +357,7 @@ class ShieldEngine(
     }
 
     /**
-     * Hardened privacy & anti-fingerprinting JS shim:
-     * - Sets Global Privacy Control & Do Not Track
-     * - Blocks popup/popunder window.open() hijacks
-     * - Blocks JS document.cookie writes in BLOCK_ALL mode
-     * - Clamps high-entropy fingerprinting signals (deviceMemory, hardwareConcurrency, battery, canvas noise)
+     * Hardened privacy, anti-popunder, invisible-overlay killer & optional anti-fingerprinting shim.
      */
     fun buildPrivacyShimScript(
         blockPopups: Boolean = blockPopupsEnabled,
@@ -328,12 +365,19 @@ class ShieldEngine(
         antiFingerprint: Boolean = antiFingerprintEnabled
     ): String {
         val sb = StringBuilder("(function(){")
+        sb.append("if(window.__kyrosShim)return;window.__kyrosShim=1;")
         sb.append("try{Object.defineProperty(navigator,'globalPrivacyControl',{get:function(){return true;},configurable:true});}catch(e){}")
         sb.append("try{Object.defineProperty(navigator,'doNotTrack',{get:function(){return '1';},configurable:true});}catch(e){}")
         sb.append("try{if(navigator.sendBeacon){navigator.sendBeacon=function(){return true;};}}catch(e){}")
 
         if (blockPopups) {
             sb.append("try{window.open=function(){return null;};}catch(e){}")
+            // Neutralize well-known streaming popunder globals
+            sb.append("try{['atOptions','_pop','popns','BetterJsPop','aclib','popunder'].forEach(function(k){try{Object.defineProperty(window,k,{get:function(){return undefined;},set:function(){},configurable:false});}catch(e){}});}catch(e){}")
+            // Block programmatic fake <a target="_blank"> click popunders
+            sb.append("try{var oc=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){try{if(this.target==='_blank'&&this.href&&location.hostname&&this.hostname!==location.hostname){return;}}catch(e){}return oc.apply(this,arguments);};}catch(e){}")
+            // Bounded lightweight sweep removing invisible full-screen clickjack overlays
+            sb.append("try{function cleanOverlays(){try{var els=document.querySelectorAll('div,a,section');var vw=window.innerWidth||800,vh=window.innerHeight||600;for(var i=0;i<els.length;i++){var el=els[i];if(el.querySelector('video,iframe,input,button'))continue;var cs=getComputedStyle(el);if((cs.position==='fixed'||cs.position==='absolute')&&parseInt(cs.zIndex||'0',10)>=50){var r=el.getBoundingClientRect();var huge=r.width>vw*0.65&&r.height>vh*0.65;var invis=parseFloat(cs.opacity||'1')<0.12||cs.backgroundColor==='rgba(0, 0, 0, 0)'||cs.backgroundColor==='transparent';if(huge&&invis&&cs.pointerEvents!=='none'){el.style.setProperty('display','none','important');el.style.setProperty('pointer-events','none','important');}}}}catch(e){}}var n=0;var t=setInterval(function(){cleanOverlays();if(++n>=6)clearInterval(t);},1500);cleanOverlays();}catch(e){}")
         }
         if (blockAllCookies) {
             sb.append("try{Object.defineProperty(document,'cookie',{get:function(){return '';},set:function(){return '';},configurable:true});}catch(e){}")
@@ -342,8 +386,6 @@ class ShieldEngine(
             sb.append("try{Object.defineProperty(navigator,'deviceMemory',{get:function(){return 4;},configurable:true});}catch(e){}")
             sb.append("try{Object.defineProperty(navigator,'hardwareConcurrency',{get:function(){return 4;},configurable:true});}catch(e){}")
             sb.append("try{if(navigator.getBattery){navigator.getBattery=function(){return Promise.reject('blocked');};}}catch(e){}")
-            // Subtle deterministic-safe readback noise to frustrate canvas fingerprinting
-            sb.append("try{var o=CanvasRenderingContext2D.prototype.getImageData;CanvasRenderingContext2D.prototype.getImageData=function(x,y,w,h){var d=o.apply(this,arguments);if(d&&d.data&&d.data.length>4){d.data[0]=(d.data[0]^1);}return d;};}catch(e){}")
         }
         sb.append("})();")
         return sb.toString()
@@ -364,6 +406,11 @@ class ShieldEngine(
             "/adservice/",
             "/popunder",
             "/popads",
+            "/pop.js",
+            "/pops.js",
+            "/pu.js",
+            "/afu.php",
+            "/invoke.js",
             "/prebid.js",
             "/gpt.js",
             "/adsbygoogle.js",
@@ -371,7 +418,8 @@ class ShieldEngine(
             "/onetrust",
             "/consent.js",
             "/fingerprinting",
-            "/fingerprint.js"
+            "/fingerprint.js",
+            "/adblock-detector"
         )
 
         private val THIRD_PARTY_AD_PATHS = listOf(
@@ -389,7 +437,42 @@ class ShieldEngine(
             "/pixel.png",
             "/banners/ad",
             "/show_ads",
-            "/sponsored/"
+            "/sponsored/",
+            "/vast?",
+            "/vpaid",
+            "/zone/",
+            "/inpagepush",
+            "/sw.js?"
+        )
+
+        private val REDIRECT_AD_PATTERNS = listOf(
+            "/afu.php",
+            "/popunder",
+            "/pop.php",
+            "/click.php",
+            "/go.php",
+            "/out.php",
+            "/jump.php",
+            "/link.php",
+            "/redirect?",
+            "/adclick",
+            "/track/click",
+            "/clk?",
+            "/pop/",
+            "/cpa/",
+            "/offers/"
+        )
+
+        private val AD_QUERY_MARKERS = listOf(
+            "zoneid=",
+            "click_id=",
+            "clickid=",
+            "subid=",
+            "bannerid=",
+            "adunit=",
+            "campaignid=",
+            "popunder=",
+            "pu="
         )
 
         private val AGGRESSIVE_3P_PATTERNS = listOf(
@@ -427,7 +510,6 @@ class ShieldEngine(
             ".qc-cmp2-ui",
             "#didomi-host",
             ".didomi-popup-backdrop",
-            "#sp_message_container_",
             "[id^='sp_message_container_']",
             ".cc-window",
             ".cc-banner",
@@ -457,8 +539,8 @@ class ShieldEngine(
         }
 
         /**
-         * Parses plain domain lines, hosts-file lines ("0.0.0.0 ads.example.com"),
-         * or Adblock-style domain lines ("||ads.example.com^").
+         * Parses plain domain lines, wildcard "*.domain.com" lines, hosts-file lines
+         * ("0.0.0.0 ads.example.com"), or Adblock-style domain lines ("||ads.example.com^").
          */
         fun parseRuleLine(rawLine: String): String? {
             var line = rawLine.trim().lowercase(Locale.ROOT)
@@ -478,6 +560,8 @@ class ShieldEngine(
                     if (rest.startsWith("/") || rest.startsWith("*")) return null
                     line = line.substring(0, stop)
                 }
+            } else if (line.startsWith("*.")) {
+                line = line.removePrefix("*.")
             } else if (line.contains("/") || line.contains("*") || line.contains("$") || line.contains("##")) {
                 return null
             }

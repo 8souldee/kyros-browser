@@ -66,6 +66,10 @@ class PreferencesStore(context: Context) {
         get() = prefs.getBoolean("block_cookie_banners", true)
         set(value) = prefs.edit().putBoolean("block_cookie_banners", value).apply()
 
+    var blockAdRedirectsEnabled: Boolean
+        get() = prefs.getBoolean("block_ad_redirects", true)
+        set(value) = prefs.edit().putBoolean("block_ad_redirects", value).apply()
+
     var antiFingerprintEnabled: Boolean
         get() = prefs.getBoolean("anti_fingerprint", true)
         set(value) = prefs.edit().putBoolean("anti_fingerprint", value).apply()
@@ -73,6 +77,10 @@ class PreferencesStore(context: Context) {
     var blockPopupsEnabled: Boolean
         get() = prefs.getBoolean("block_popups", true)
         set(value) = prefs.edit().putBoolean("block_popups", value).apply()
+
+    var lastBlocklistSyncMs: Long
+        get() = prefs.getLong("last_blocklist_sync_ms", 0L)
+        set(value) = prefs.edit().putLong("last_blocklist_sync_ms", value).apply()
 
     var clearOnExit: Boolean
         get() = prefs.getBoolean("clear_on_exit", false)
