@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Kyros Browser</string>
-    <string name="kyros_badge">TV</string>
-    <string name="url_hint">Search DuckDuckGo or type a URL…</string>
-    <string name="hero_search_hint">Search the web or enter any address…</string>
-    <string name="cursor_hint">MENU: Cursor / Toolbar • BACK: Previous • Press OK on any card</string>
+    <string name="wordmark">KYROS</string>
+    <string name="url_hint">Search or enter website…</string>
+    <string name="hero_search_hint">Search the web or enter an address…</string>
+    <string name="settings_title">Settings</string>
+    <string name="private_mode">Private</string>
+    <string name="recent_label">RECENT</string>
+    <string name="quick_launch_label">QUICK LAUNCH</string>
 </resources>

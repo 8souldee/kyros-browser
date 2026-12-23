@@ -1,22 +1,19 @@
 package com.kyros.browser
 
-import android.annotation.SuppressLint
 import android.app.ActivityManager
-import android.app.AlertDialog
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.text.InputType
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.SoundEffectConstants
 import android.view.View
@@ -33,25 +30,26 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.GridLayout
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import com.google.android.material.switchmaterial.SwitchMaterial
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.URLEncoder
-import java.util.Calendar
-import java.util.Locale
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
@@ -64,27 +62,25 @@ class MainActivity : AppCompatActivity() {
     private lateinit var audioBooster: AudioBoostController
 
     private lateinit var rootContainer: FrameLayout
+    private lateinit var toolbar: View
     private lateinit var webViewContainer: FrameLayout
     private lateinit var homeDashboard: ScrollView
     private lateinit var fullscreenVideoContainer: FrameLayout
     private lateinit var nightDimmerOverlay: View
     private lateinit var cursorOverlay: CursorOverlayView
+    private lateinit var ivOmniboxIcon: ImageView
     private lateinit var urlBar: EditText
     private lateinit var homeSearchBar: EditText
     private lateinit var progressBar: ProgressBar
-    private lateinit var btnAudio: TextView
-    private lateinit var btnShields: TextView
-    private lateinit var btnCursor: TextView
-    private lateinit var btnTabs: TextView
+    private lateinit var btnShields: View
+    private lateinit var ivShieldIcon: ImageView
+    private lateinit var tvShieldCount: TextView
+    private lateinit var btnTabs: View
+    private lateinit var tvTabCount: TextView
+    private lateinit var btnCursor: ImageButton
     private lateinit var speedDialGrid: GridLayout
     private lateinit var recentSection: LinearLayout
     private lateinit var recentRow: LinearLayout
-    private lateinit var tvGreeting: TextView
-    private lateinit var tvStatBlocked: TextView
-    private lateinit var tvStatBandwidth: TextView
-    private lateinit var tvStatRam: TextView
-    private lateinit var tvStatVault: TextView
-    private lateinit var tvEngineStatus: TextView
 
     private var webView: WebView? = null
     private var customVideoView: View? = null
@@ -93,13 +89,12 @@ class MainActivity : AppCompatActivity() {
 
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val focusInterpolator = android.view.animation.OvershootInterpolator(1.2f)
+    private val focusInterpolator = DecelerateInterpolator(1.8f)
     private var currentPageUrl: String = TabSnapshot.HOME_URL
     private var lastBadgeUpdateMs: Long = 0L
     private var lastBackPressMs: Long = 0L
     private var bookmarks: MutableList<Bookmark> = mutableListOf()
     private var cleanMobileUa: String = ""
-    private var lastAudioStatusText: String = ""
 
     private val emptyResponseBytes = ByteArray(0)
 
@@ -118,16 +113,16 @@ class MainActivity : AppCompatActivity() {
         bookmarks = prefs.loadBookmarks()
 
         bindViews()
-        setupToolbarAndDockListeners()
+        setupToolbarListeners()
         setupCursor()
-        applyAudioPreset(prefs.audioPreset, showToast = false)
-        applyNightDimmer(prefs.nightDimmerEnabled, showToast = false)
-        updateGreeting()
-        renderSpeedDial()
+        applyAudioPreset(prefs.audioPreset)
+        applyNightDimmer(prefs.nightDimmerEnabled)
+        renderQuickLaunchGrid()
         renderRecentStrip()
-        refreshDashboardStats()
+        updateShieldBadge()
+        updateTabsBadge()
 
-        // Load curated + bundled 91K+ hosts immediately offline, then auto-sync OISD Small every 24h
+        // Load bundled 91K+ hosts immediately offline, then auto-refresh OISD Small every 24h
         ioExecutor.execute {
             assets.open("shield_domains.txt").use { shieldEngine.loadDomainsFromStream(it) }
             try {
@@ -138,20 +133,11 @@ class MainActivity : AppCompatActivity() {
             if (extraFile.exists()) {
                 extraFile.inputStream().use { shieldEngine.loadDomainsFromStream(it) }
             }
-            mainHandler.post {
-                val total = shieldEngine.domainCount()
-                tvEngineStatus.text =
-                    "Kyros Shield: ${shieldEngine.shieldLevel.label} • $total rules active • MENU: Cursor/Toolbar"
-            }
             if (vaultManager.isBlocklistStale() && prefs.customBlocklistUrl.startsWith("https://", true)) {
                 val sync = vaultManager.downloadBlocklistUpdate(prefs.customBlocklistUrl)
                 if (sync.success && extraFile.exists()) {
                     extraFile.inputStream().use { shieldEngine.loadDomainsFromStream(it) }
-                    val updatedTotal = shieldEngine.domainCount()
-                    mainHandler.post {
-                        tvEngineStatus.text =
-                            "Kyros Shield: ${shieldEngine.shieldLevel.label} • $updatedTotal live rules • MENU: Cursor/Toolbar"
-                    }
+                    prefs.lastBlocklistSyncMs = System.currentTimeMillis()
                 }
             }
         }
@@ -160,9 +146,25 @@ class MainActivity : AppCompatActivity() {
         if (!intentUrl.isNullOrBlank() && shieldEngine.isAllowedNavigationScheme(intentUrl)) {
             tabManager.newTab(intentUrl)
             openUrlInActiveTab(intentUrl)
+        } else if (prefs.startupRestoreSession) {
+            val last = historyManager.recent(1).firstOrNull()?.url
+            if (!last.isNullOrBlank() && shieldEngine.isAllowedNavigationScheme(last)) {
+                openUrlInActiveTab(last)
+            } else {
+                showActiveTab()
+            }
         } else {
             showActiveTab()
         }
+
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : androidx.activity.OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    navigateBack()
+                }
+            }
+        )
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -176,62 +178,57 @@ class MainActivity : AppCompatActivity() {
 
     private fun bindViews() {
         rootContainer = findViewById(R.id.rootContainer)
+        toolbar = findViewById(R.id.toolbar)
         webViewContainer = findViewById(R.id.webViewContainer)
         homeDashboard = findViewById(R.id.homeDashboard)
         fullscreenVideoContainer = findViewById(R.id.fullscreenVideoContainer)
         nightDimmerOverlay = findViewById(R.id.nightDimmerOverlay)
         cursorOverlay = findViewById(R.id.cursorOverlay)
+        ivOmniboxIcon = findViewById(R.id.ivOmniboxIcon)
         urlBar = findViewById(R.id.urlBar)
         homeSearchBar = findViewById(R.id.homeSearchBar)
         progressBar = findViewById(R.id.progressBar)
-        btnAudio = findViewById(R.id.btnAudio)
         btnShields = findViewById(R.id.btnShields)
-        btnCursor = findViewById(R.id.btnCursor)
+        ivShieldIcon = findViewById(R.id.ivShieldIcon)
+        tvShieldCount = findViewById(R.id.tvShieldCount)
         btnTabs = findViewById(R.id.btnTabs)
+        tvTabCount = findViewById(R.id.tvTabCount)
+        btnCursor = findViewById(R.id.btnCursor)
         speedDialGrid = findViewById(R.id.speedDialGrid)
         recentSection = findViewById(R.id.recentSection)
         recentRow = findViewById(R.id.recentRow)
-        tvGreeting = findViewById(R.id.tvGreeting)
-        tvStatBlocked = findViewById(R.id.tvStatBlocked)
-        tvStatBandwidth = findViewById(R.id.tvStatBandwidth)
-        tvStatRam = findViewById(R.id.tvStatRam)
-        tvStatVault = findViewById(R.id.tvStatVault)
-        tvEngineStatus = findViewById(R.id.tvEngineStatus)
     }
 
-    private fun setupToolbarAndDockListeners() {
+    private fun setupToolbarListeners() {
         val back = findViewById<View>(R.id.btnBack)
         val fwd = findViewById<View>(R.id.btnForward)
+        val reload = findViewById<View>(R.id.btnReload)
         val home = findViewById<View>(R.id.btnHome)
-        val qr = findViewById<View>(R.id.btnQr)
-        val vault = findViewById<View>(R.id.btnVault)
+        val more = findViewById<View>(R.id.btnMore)
         val settings = findViewById<View>(R.id.btnSettings)
-        val addBm = findViewById<View>(R.id.btnAddBookmark)
+        val heroQr = findViewById<View>(R.id.btnHeroQr)
         val heroGo = findViewById<View>(R.id.btnHeroGo)
 
-        val dockBoost = findViewById<View>(R.id.dockBoostRam)
-        val dockHistory = findViewById<View>(R.id.dockHistory)
-        val dockAudio = findViewById<View>(R.id.dockAudio)
-        val dockDimmer = findViewById<View>(R.id.dockDimmer)
-        val dockPrivate = findViewById<View>(R.id.dockPrivate)
-        val dockQr = findViewById<View>(R.id.dockQr)
-        val dockVault = findViewById<View>(R.id.dockVault)
-        val cardRam = findViewById<View>(R.id.cardRamSummary)
-        val cardVault = findViewById<View>(R.id.cardVaultSummary)
-
-        listOf(
-            back, fwd, home, btnAudio, btnShields, btnCursor, btnTabs, qr, vault, settings,
-            addBm, heroGo, dockBoost, dockHistory, dockAudio, dockDimmer, dockPrivate,
-            dockQr, dockVault, cardRam, cardVault
-        ).forEach { attachGlassFocusMotion(it) }
+        listOf(back, fwd, reload, home, btnCursor, btnShields, btnTabs, more, settings, heroQr, heroGo)
+            .forEach { attachFocusMotion(it, 1.045f) }
 
         back.setOnClickListener { clickFx(it); navigateBack() }
         fwd.setOnClickListener {
             clickFx(it)
             if (webView?.canGoForward() == true) webView?.goForward()
         }
+        reload.setOnClickListener {
+            clickFx(it)
+            if (currentPageUrl != TabSnapshot.HOME_URL) {
+                webView?.reload()
+            } else {
+                renderQuickLaunchGrid()
+                renderRecentStrip()
+            }
+        }
         home.setOnClickListener {
             clickFx(it)
+            forgetClosedSiteIfNeeded(currentPageUrl, null)
             tabManager.updateActive(url = TabSnapshot.HOME_URL, title = "New Tab", scrollY = 0)
             showDashboard()
         }
@@ -256,103 +253,26 @@ class MainActivity : AppCompatActivity() {
             } else false
         }
         heroGo.setOnClickListener { clickFx(it); submitSearch(homeSearchBar) }
+        heroQr.setOnClickListener { clickFx(it); showQrBridgeDialog() }
 
-        btnAudio.setOnClickListener { clickFx(it); showAudioControlDialog() }
-        dockAudio.setOnClickListener { clickFx(it); showAudioControlDialog() }
-        btnShields.setOnClickListener { clickFx(it); showShieldsDialog() }
         btnCursor.setOnClickListener { clickFx(it); toggleCursorMode() }
+        btnShields.setOnClickListener { clickFx(it); showQuickShieldsDialog() }
         btnTabs.setOnClickListener { clickFx(it); showTabsDialog() }
-        qr.setOnClickListener { clickFx(it); showQrBridgeDialog() }
-        dockQr.setOnClickListener { clickFx(it); showQrBridgeDialog() }
-        vault.setOnClickListener { clickFx(it); showCloudVaultDialog() }
-        dockVault.setOnClickListener { clickFx(it); showCloudVaultDialog() }
-        cardVault.setOnClickListener { clickFx(it); showCloudVaultDialog() }
-        settings.setOnClickListener { clickFx(it); showSettingsDialog() }
-        addBm.setOnClickListener { clickFx(it); showAddBookmarkDialog() }
-
-        dockBoost.setOnClickListener { clickFx(it); boostRamNow() }
-        cardRam.setOnClickListener { clickFx(it); boostRamNow() }
-        dockHistory.setOnClickListener { clickFx(it); showHistoryDialog() }
-        dockDimmer.setOnClickListener {
-            clickFx(it)
-            applyNightDimmer(!prefs.nightDimmerEnabled, showToast = true)
-        }
-        dockPrivate.setOnClickListener {
-            clickFx(it)
-            tabManager.newTab(TabSnapshot.HOME_URL, isPrivate = true)
-            showDashboard()
-            Toast.makeText(this, "◈ Private Tab — history will not be saved", Toast.LENGTH_SHORT).show()
-        }
+        more.setOnClickListener { clickFx(it); showQuickMoreMenu() }
+        settings.setOnClickListener { clickFx(it); openSettings(SettingsActivity.SECTION_GENERAL) }
     }
 
-    private fun updateGreeting() {
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        val hello = when (hour) {
-            in 5..11 -> "Good morning"
-            in 12..16 -> "Good afternoon"
-            in 17..21 -> "Good evening"
-            else -> "Late night mode"
-        }
-        val engineName = SearchEngines.byId(prefs.searchEngineId).label
-        tvGreeting.text = "$hello • Search powered by $engineName"
-        homeSearchBar.hint = "Search $engineName or enter any address…"
+    private fun openSettings(section: String) {
+        val host = ShieldEngine.extractHost(currentPageUrl) ?: ""
+        startActivity(SettingsActivity.createIntent(this, section, host, currentPageUrl))
     }
 
-    private fun getMemorySnapshotMb(): Pair<Long, Long> {
-        val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return 0L to 0L
-        val info = ActivityManager.MemoryInfo()
-        am.getMemoryInfo(info)
-        val availMb = info.availMem / (1024L * 1024L)
-        val totalMb = info.totalMem / (1024L * 1024L)
-        return availMb to totalMb
-    }
-
-    private fun boostRamNow() {
-        val (beforeMb, totalMb) = getMemorySnapshotMb()
-        if (webViewContainer.visibility != View.VISIBLE) {
-            webView?.clearCache(true)
-            destroyWebView()
-        } else {
-            webView?.clearCache(false)
-        }
-        cacheDir.deleteRecursively()
-        cacheDir.mkdirs()
-        System.gc()
-        mainHandler.postDelayed({
-            val (afterMb, _) = getMemorySnapshotMb()
-            refreshDashboardStats()
-            val delta = afterMb - beforeMb
-            val deltaText = if (delta > 0) " (+${delta} MB freed)" else ""
-            Toast.makeText(
-                this,
-                "⚡ RAM Boosted: $afterMb / $totalMb MB free$deltaText",
-                Toast.LENGTH_SHORT
-            ).show()
-        }, 250L)
-    }
-
-    private fun applyNightDimmer(enabled: Boolean, showToast: Boolean) {
-        prefs.nightDimmerEnabled = enabled
-        nightDimmerOverlay.visibility = if (enabled) View.VISIBLE else View.GONE
-        findViewById<TextView>(R.id.dockDimmer).text = if (enabled) "☀ Dim ON" else "☾ Night Tint"
-        if (showToast) {
-            Toast.makeText(
-                this,
-                if (enabled) "Night Tint ON (easier on eyes)" else "Night Tint OFF",
-                Toast.LENGTH_SHORT
-            ).show()
-        }
-    }
-
-    private fun attachGlassFocusMotion(view: View, focusScale: Float = 1.055f) {
+    private fun attachFocusMotion(view: View, focusScale: Float = 1.035f) {
         view.setOnFocusChangeListener { v, hasFocus ->
-            val target = if (hasFocus) focusScale else 1.0f
-            val liftZ = if (hasFocus) dp(6).toFloat() else 0f
             v.animate()
-                .scaleX(target)
-                .scaleY(target)
-                .translationZ(liftZ)
-                .setDuration(165L)
+                .scaleX(if (hasFocus) focusScale else 1f)
+                .scaleY(if (hasFocus) focusScale else 1f)
+                .setDuration(140L)
                 .setInterpolator(focusInterpolator)
                 .start()
         }
@@ -362,117 +282,62 @@ class MainActivity : AppCompatActivity() {
         view.playSoundEffect(SoundEffectConstants.CLICK)
     }
 
-    private fun applyAudioPreset(preset: AudioPreset, showToast: Boolean = true) {
-        prefs.audioPreset = preset
-        val status = audioBooster.applyPreset(preset)
-        lastAudioStatusText = status.message
-        btnAudio.text = preset.badge
-        btnAudio.setTextColor(
-            if (preset == AudioPreset.OFF) getColor(R.color.text_secondary) else getColor(R.color.kyros_cyan)
-        )
-        if (showToast) {
-            Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
-        }
+    private fun applyNightDimmer(enabled: Boolean) {
+        nightDimmerOverlay.visibility = if (enabled) View.VISIBLE else View.GONE
     }
 
-    private fun showAudioControlDialog() {
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(16), dp(22), dp(10))
-        }
-        val statusTv = TextView(this).apply {
-            text = lastAudioStatusText.ifEmpty {
-                "TV Volume: ${audioBooster.getVolumePercent()}% • Preset: ${prefs.audioPreset.label}"
-            }
-            setTextColor(getColor(R.color.kyros_cyan))
-            textSize = 13f
-            setTypeface(typeface, Typeface.BOLD)
-        }
-        val volRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(12); bottomMargin = dp(12) }
-        }
-        val volLabel = TextView(this).apply {
-            text = "TV Vol: ${audioBooster.getVolumePercent()}%"
-            setTextColor(getColor(R.color.text_primary))
-            textSize = 14f
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val volDown = Button(this).apply {
-            text = "Vol −"
-            setOnClickListener {
-                val p = audioBooster.adjustVolumePercent(-10)
-                volLabel.text = "TV Vol: $p%"
-            }
-        }
-        val volUp = Button(this).apply {
-            text = "Vol +"
-            setOnClickListener {
-                val p = audioBooster.adjustVolumePercent(+10)
-                volLabel.text = "TV Vol: $p%"
-            }
-        }
-        volRow.addView(volLabel)
-        volRow.addView(volDown)
-        volRow.addView(volUp)
-        layout.addView(statusTv)
-        layout.addView(volRow)
-
-        val presets = AudioPreset.values()
-        val labels = presets.map { it.label }.toTypedArray()
-
-        AlertDialog.Builder(this, R.style.KyrosDialogTheme)
-            .setTitle("♪ Audio Boost & TV Volume")
-            .setView(layout)
-            .setSingleChoiceItems(labels, presets.indexOf(prefs.audioPreset)) { _, idx ->
-                applyAudioPreset(presets[idx], showToast = true)
-                statusTv.text = lastAudioStatusText
-                volLabel.text = "TV Vol: ${audioBooster.getVolumePercent()}%"
-            }
-            .setNegativeButton("Done", null)
-            .show()
+    private fun applyAudioPreset(preset: AudioPreset) {
+        audioBooster.applyPreset(preset)
     }
+
+    private fun getMemorySnapshotMb(): Pair<Long, Long> {
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val mi = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(mi)
+        return (mi.availMem / (1024L * 1024L)) to (mi.totalMem / (1024L * 1024L))
+    }
+
+    private fun boostRamNow() {
+        val before = getMemorySnapshotMb().first
+        webView?.clearCache(false)
+        WebStorage.getInstance().deleteAllData()
+        System.gc()
+        mainHandler.postDelayed({
+            val after = getMemorySnapshotMb().first
+            val delta = (after - before).coerceAtLeast(0L)
+            Toast.makeText(
+                this,
+                if (delta > 0) "Memory optimized (+${delta} MB free)" else "Memory already optimal ($after MB free)",
+                Toast.LENGTH_SHORT
+            ).show()
+        }, 280L)
+    }
+
+    // ─── Remote Cursor Setup ──────────────────────────────────────────────────────
 
     private fun setupCursor() {
+        cursorOverlay.setSpeedMultiplier(prefs.cursorSpeed.multiplier)
         cursorOverlay.listener = object : CursorOverlayView.Listener {
             override fun onEdgeScroll(dy: Int) {
-                if (webViewContainer.visibility == View.VISIBLE) {
-                    webView?.scrollBy(0, dy)
-                } else {
-                    homeDashboard.smoothScrollBy(0, dy)
-                }
+                webView?.scrollBy(0, dy)
             }
 
             override fun onDispatchTouch(event: MotionEvent) {
-                val toolbar = findViewById<View>(R.id.toolbar)
-                val target: View? = if (toolbar.visibility == View.VISIBLE && event.y < toolbar.bottom) {
-                    toolbar
-                } else if (webViewContainer.visibility == View.VISIBLE) {
-                    webView
-                } else {
-                    homeDashboard
-                }
-                if (target != null) {
-                    val loc = IntArray(2)
-                    target.getLocationOnScreen(loc)
-                    val adjusted = MotionEvent.obtain(event)
-                    adjusted.offsetLocation(-loc[0].toFloat(), -loc[1].toFloat())
-                    target.dispatchTouchEvent(adjusted)
-                    adjusted.recycle()
-                }
+                val wv = webView ?: return
+                if (webViewContainer.visibility != View.VISIBLE) return
+                val offsetY = toolbar.height + (if (progressBar.visibility == View.VISIBLE) progressBar.height else 0)
+                val adjusted = MotionEvent.obtain(event)
+                adjusted.offsetLocation(0f, -offsetY.toFloat())
+                wv.dispatchTouchEvent(adjusted)
+                adjusted.recycle()
             }
 
             override fun onDispatchHover(event: MotionEvent) {
-                if (webViewContainer.visibility != View.VISIBLE) return
                 val wv = webView ?: return
-                val loc = IntArray(2)
-                wv.getLocationOnScreen(loc)
+                if (webViewContainer.visibility != View.VISIBLE) return
+                val offsetY = toolbar.height + (if (progressBar.visibility == View.VISIBLE) progressBar.height else 0)
                 val adjusted = MotionEvent.obtain(event)
-                adjusted.offsetLocation(-loc[0].toFloat(), -loc[1].toFloat())
+                adjusted.offsetLocation(0f, -offsetY.toFloat())
                 wv.dispatchGenericMotionEvent(adjusted)
                 adjusted.recycle()
             }
@@ -483,25 +348,27 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onCursorModeChanged(active: Boolean) {
-                btnCursor.text = if (active) "✛ On" else "✛ Cursor"
-                btnCursor.setTextColor(
-                    if (active) getColor(R.color.kyros_mint) else getColor(R.color.text_primary)
+                val color = ContextCompat.getColor(
+                    this@MainActivity,
+                    if (active) R.color.accent_ice else R.color.text_secondary
                 )
+                btnCursor.setColorFilter(color)
             }
         }
     }
 
     private fun toggleCursorMode() {
+        if (webViewContainer.visibility != View.VISIBLE) {
+            Toast.makeText(this, "Cursor is active while browsing pages", Toast.LENGTH_SHORT).show()
+            return
+        }
         val next = !cursorOverlay.cursorActive
         cursorOverlay.setCursorMode(next)
-        Toast.makeText(
-            this,
-            if (next) "Cursor mode ON (MENU or tap ✛ On for toolbar)" else "Toolbar focus mode",
-            Toast.LENGTH_SHORT
-        ).show()
+        Toast.makeText(this, if (next) "Remote cursor ON" else "Toolbar focus ON", Toast.LENGTH_SHORT).show()
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
+    // ─── WebView Engine (1 Live Instance Max for 1 GB RAM TVs) ────────────────────
+
     @Suppress("DEPRECATION")
     private fun ensureWebView(): WebView {
         webView?.let { return it }
@@ -511,7 +378,7 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            setBackgroundColor(getColor(R.color.bg_black))
+            setBackgroundColor(getColor(R.color.bg_obsidian))
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
             overScrollMode = View.OVER_SCROLL_NEVER
             scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
@@ -548,7 +415,6 @@ class MainActivity : AppCompatActivity() {
             }
 
             applyCookiePolicy(this)
-
             webViewClient = createWebViewClient()
             webChromeClient = createWebChromeClient()
         }
@@ -603,12 +469,10 @@ class MainActivity : AppCompatActivity() {
             request: WebResourceRequest?
         ): Boolean {
             val rawUrl = request?.url?.toString() ?: return false
-            if (!shieldEngine.isAllowedNavigationScheme(rawUrl)) {
-                return true
-            }
+            if (!shieldEngine.isAllowedNavigationScheme(rawUrl)) return true
             if (shieldEngine.shouldBlockNavigation(rawUrl, currentPageUrl, request.isRedirect)) {
                 throttledBadgeRefresh()
-                Toast.makeText(this@MainActivity, "🛡 Blocked ad redirect", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "Blocked ad redirect", Toast.LENGTH_SHORT).show()
                 return true
             }
             val clean = shieldEngine.sanitizeNavigationUrl(rawUrl)
@@ -632,16 +496,16 @@ class MainActivity : AppCompatActivity() {
             val html = """
                 <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
                 <style>
-                  body{background:#040407;color:#F8FAFC;font-family:sans-serif;padding:42px 24px;text-align:center}
-                  .box{max-width:560px;margin:0 auto;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.18);border-radius:20px;padding:28px}
-                  h2{color:#FF2A6D;margin:0 0 8px}p{color:#9AA5BA;line-height:1.5;font-size:15px}
-                  .code{background:rgba(0,0,0,0.45);color:#00F0FF;padding:10px 14px;border-radius:10px;font-family:monospace;font-size:13px;margin:14px 0}
-                  a{display:inline-block;margin-top:12px;padding:12px 26px;border-radius:12px;background:linear-gradient(90deg,#00F0FF,#8B5CF6);color:#040407;text-decoration:none;font-weight:bold}
+                  body{background:#09090B;color:#F4F4F5;font-family:sans-serif;padding:56px 24px;text-align:center}
+                  .box{max-width:520px;margin:0 auto;background:#141419;border:1px solid #24242C;border-radius:20px;padding:32px}
+                  h2{margin:0 0 10px;font-weight:600}p{color:#A1A1AA;line-height:1.55;font-size:14px}
+                  .code{background:#1B1B22;color:#5B9BFF;padding:10px 14px;border-radius:10px;font-family:monospace;font-size:12px;margin:16px 0;border:1px solid #2A2A34}
+                  a{display:inline-block;margin-top:14px;padding:11px 28px;border-radius:12px;background:#5B9BFF;color:#09090B;text-decoration:none;font-weight:600;font-size:14px}
                 </style></head><body><div class="box">
-                  <h2>Can't load $host</h2>
+                  <h2>Can't reach $host</h2>
                   <div class="code">$reason</div>
-                  <p>Possible causes: ISP/DNS block, site down or changed domain, or strict firewall.<br>Check the same link on your phone over the same Wi-Fi.</p>
-                  <a href="$safeRetry">Retry</a>
+                  <p>The site may be blocked by your network or DNS, temporarily offline, or behind strict anti-bot protection.</p>
+                  <a href="$safeRetry">Try again</a>
                 </div></body></html>
             """.trimIndent()
             view?.loadDataWithBaseURL(null, html, "text/html", "UTF-8", failedUrl)
@@ -655,11 +519,7 @@ class MainActivity : AppCompatActivity() {
         ) {
             handler?.cancel()
             val host = ShieldEngine.extractHost(error?.url) ?: "this site"
-            Toast.makeText(
-                this@MainActivity,
-                "Blocked insecure SSL certificate on $host",
-                Toast.LENGTH_LONG
-            ).show()
+            Toast.makeText(this@MainActivity, "Blocked insecure SSL certificate on $host", Toast.LENGTH_LONG).show()
         }
 
         override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
@@ -667,6 +527,7 @@ class MainActivity : AppCompatActivity() {
             currentPageUrl = url ?: TabSnapshot.HOME_URL
             shieldEngine.resetPageCounter()
             urlBar.setText(currentPageUrl)
+            updateOmniboxIcon(currentPageUrl)
             progressBar.visibility = View.VISIBLE
             progressBar.progress = 15
             updateShieldBadge()
@@ -685,6 +546,7 @@ class MainActivity : AppCompatActivity() {
             progressBar.visibility = View.GONE
             val finalUrl = url ?: currentPageUrl
             currentPageUrl = finalUrl
+            updateOmniboxIcon(finalUrl)
             val pageTitle = view?.title?.takeIf { it.isNotBlank() } ?: finalUrl
             tabManager.updateActive(
                 url = finalUrl,
@@ -708,11 +570,7 @@ class MainActivity : AppCompatActivity() {
         override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
             val recoverUrl = currentPageUrl
             destroyWebView()
-            Toast.makeText(
-                this@MainActivity,
-                "Low memory recovery — reloading page",
-                Toast.LENGTH_SHORT
-            ).show()
+            Toast.makeText(this@MainActivity, "Low memory recovery — reloading", Toast.LENGTH_SHORT).show()
             if (recoverUrl != TabSnapshot.HOME_URL) {
                 openUrlInActiveTab(recoverUrl)
             } else {
@@ -744,7 +602,7 @@ class MainActivity : AppCompatActivity() {
             customVideoCallback = callback
             fullscreenVideoContainer.addView(view)
             fullscreenVideoContainer.visibility = View.VISIBLE
-            findViewById<View>(R.id.toolbar).visibility = View.GONE
+            toolbar.visibility = View.GONE
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             cursorOverlay.setCursorMode(false)
         }
@@ -758,7 +616,7 @@ class MainActivity : AppCompatActivity() {
         val v = customVideoView ?: return
         fullscreenVideoContainer.removeView(v)
         fullscreenVideoContainer.visibility = View.GONE
-        findViewById<View>(R.id.toolbar).visibility = View.VISIBLE
+        toolbar.visibility = View.VISIBLE
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         customVideoView = null
         customVideoCallback?.onCustomViewHidden()
@@ -783,9 +641,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun injectCosmeticFilter(view: WebView?) {
-        if (view == null || prefs.blockScriptsEnabled || !shieldEngine.isSiteShieldsUp(currentPageUrl)) {
-            return
-        }
+        if (view == null || prefs.blockScriptsEnabled || !shieldEngine.isSiteShieldsUp(currentPageUrl)) return
         if (ShieldEngine.isCloudflareVerificationUrl(currentPageUrl)) return
         if (shieldEngine.cosmeticFilterEnabled) {
             view.evaluateJavascript(shieldEngine.buildCosmeticHideScript(), null)
@@ -800,18 +656,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun forgetClosedSiteIfNeeded(previousUrl: String, nextUrl: String? = null) {
-        if (!prefs.forgetSiteOnClose) return
+        if (!prefs.forgetSiteOnClose || previousUrl == TabSnapshot.HOME_URL) return
         val prevHost = ShieldEngine.extractHost(previousUrl) ?: return
         val nextHost = ShieldEngine.extractHost(nextUrl)
         if (nextHost != null && ShieldEngine.isSameSite(prevHost, nextHost)) return
         try {
-            android.webkit.WebStorage.getInstance().deleteOrigin("https://$prevHost")
-            android.webkit.WebStorage.getInstance().deleteOrigin("http://$prevHost")
+            WebStorage.getInstance().deleteOrigin("https://$prevHost")
+            WebStorage.getInstance().deleteOrigin("http://$prevHost")
             CookieManager.getInstance().removeSessionCookies(null)
             CookieManager.getInstance().flush()
         } catch (_: Exception) {
         }
     }
+
+    // ─── Navigation & Home Canvas ─────────────────────────────────────────────────
 
     private fun openInput(raw: String) {
         val trimmed = raw.trim()
@@ -827,43 +685,31 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openUrlInActiveTab(rawUrl: String) {
-        if (!shieldEngine.isAllowedNavigationScheme(rawUrl)) {
-            Toast.makeText(this, "Blocked unsafe URL scheme.", Toast.LENGTH_SHORT).show()
+        val clean = shieldEngine.sanitizeNavigationUrl(rawUrl)
+        if (!shieldEngine.isAllowedNavigationScheme(clean)) {
+            Toast.makeText(this, "Blocked unsupported link scheme", Toast.LENGTH_SHORT).show()
             return
         }
-        val cleanUrl = shieldEngine.sanitizeNavigationUrl(rawUrl)
-        forgetClosedSiteIfNeeded(currentPageUrl, cleanUrl)
-        currentPageUrl = cleanUrl
-        tabManager.updateActive(url = cleanUrl, title = cleanUrl, scrollY = 0)
-        rootContainer.setBackgroundColor(getColor(R.color.bg_black))
-        homeDashboard.animate().alpha(0f).setDuration(140L).withEndAction {
-            homeDashboard.visibility = View.GONE
-            homeDashboard.alpha = 1f
-        }.start()
-        webViewContainer.alpha = 0f
+        forgetClosedSiteIfNeeded(currentPageUrl, clean)
+        currentPageUrl = clean
+        tabManager.updateActive(url = clean, scrollY = 0)
+        homeDashboard.visibility = View.GONE
         webViewContainer.visibility = View.VISIBLE
-        webViewContainer.animate().alpha(1f).setDuration(180L).start()
-        urlBar.setText(cleanUrl)
+        urlBar.setText(clean)
+        updateOmniboxIcon(clean)
         val wv = ensureWebView()
         wv.settings.javaScriptEnabled = !prefs.blockScriptsEnabled
-        wv.resumeTimers()
-        wv.loadUrl(cleanUrl)
-        if (ShieldEngine.isMajorVideoSite(cleanUrl)) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        } else if (customVideoView == null) {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-        updateTabsBadge()
-        updateShieldBadge()
+        wv.settings.textZoom = prefs.pageZoomPercent
+        wv.loadUrl(clean)
         if (prefs.cursorEnabledByDefault) {
             cursorOverlay.setCursorMode(true)
         }
+        updateTabsBadge()
     }
 
     private fun showActiveTab() {
         val tab = tabManager.activeTab
-        updateTabsBadge()
-        if (tab.isHome) {
+        if (tab.url == TabSnapshot.HOME_URL) {
             showDashboard()
         } else {
             openUrlInActiveTab(tab.url)
@@ -871,191 +717,364 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showDashboard() {
-        forgetClosedSiteIfNeeded(currentPageUrl, null)
-        webView?.let {
-            tabManager.updateActive(scrollY = it.scrollY)
-            it.stopLoading()
-            it.loadUrl("about:blank")
-        }
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        rootContainer.setBackgroundResource(R.drawable.bg_ambient_black)
         currentPageUrl = TabSnapshot.HOME_URL
-        shieldEngine.resetPageCounter()
+        cursorOverlay.setCursorMode(false)
+        progressBar.visibility = View.GONE
+        webViewContainer.visibility = View.GONE
+        homeDashboard.visibility = View.VISIBLE
         urlBar.setText("")
         homeSearchBar.setText("")
-        webViewContainer.visibility = View.GONE
-        homeDashboard.alpha = 0f
-        homeDashboard.visibility = View.VISIBLE
-        homeDashboard.animate().alpha(1f).setDuration(180L).start()
-        cursorOverlay.setCursorMode(false)
-        updateGreeting()
-        renderSpeedDial()
+        updateOmniboxIcon(TabSnapshot.HOME_URL)
         renderRecentStrip()
-        refreshDashboardStats()
         updateShieldBadge()
         updateTabsBadge()
-        homeSearchBar.requestFocus()
+        homeSearchBar.post { homeSearchBar.requestFocus() }
+    }
+
+    private fun updateOmniboxIcon(url: String) {
+        val isHome = url == TabSnapshot.HOME_URL
+        ivOmniboxIcon.setImageResource(if (isHome) R.drawable.ic_search else R.drawable.ic_lock)
+        ivOmniboxIcon.setColorFilter(
+            ContextCompat.getColor(
+                this,
+                if (!isHome && url.startsWith("https://", true)) R.color.status_emerald else R.color.text_muted
+            )
+        )
     }
 
     private fun throttledBadgeRefresh() {
         val now = System.currentTimeMillis()
-        if (now - lastBadgeUpdateMs < 250L) return
-        lastBadgeUpdateMs = now
-        mainHandler.post { updateShieldBadge() }
+        if (now - lastBadgeUpdateMs > 250L) {
+            lastBadgeUpdateMs = now
+            mainHandler.post { updateShieldBadge() }
+        }
     }
 
     private fun updateShieldBadge() {
-        val pageUp = shieldEngine.isSiteShieldsUp(currentPageUrl)
-        val count = shieldEngine.currentPageBlocked.get()
-        val tag = if (shieldEngine.shieldLevel == ShieldLevel.AGGRESSIVE) "⚡" else "🛡"
-        btnShields.text = when {
-            !pageUp -> "🛡 OFF"
-            prefs.showBlockedCountBadge -> "$tag $count"
-            else -> tag
-        }
-        btnShields.setTextColor(
-            if (pageUp) getColor(R.color.kyros_coral) else getColor(R.color.text_secondary)
+        val active = shieldEngine.shieldsEnabled && shieldEngine.isSiteShieldsUp(currentPageUrl)
+        ivShieldIcon.setColorFilter(
+            ContextCompat.getColor(this, if (active) R.color.accent_ice else R.color.text_muted)
         )
+        if (prefs.showBlockedCountBadge) {
+            tvShieldCount.visibility = View.VISIBLE
+            tvShieldCount.text = shieldEngine.currentPageBlocked.get().toString()
+        } else {
+            tvShieldCount.visibility = View.GONE
+        }
     }
 
     private fun updateTabsBadge() {
-        val tab = tabManager.activeTab
-        val prefix = if (tab.isPrivate) "P" else ""
-        btnTabs.text = "[$prefix${tabManager.tabs.size}]"
-    }
-
-    private fun refreshDashboardStats() {
-        val total = shieldEngine.totalBlocked.get()
-        tvStatBlocked.text = total.toString()
-        tvStatBandwidth.text = shieldEngine.estimatedDataSavedLabel(total)
-        val (availMb, totalMb) = getMemorySnapshotMb()
-        tvStatRam.text = if (totalMb > 0) "${availMb} MB" else "-- MB"
-        val used = vaultManager.formatBytes(vaultManager.usedBytes())
-        val quota = if (prefs.cloudQuotaMb >= 1024) "${prefs.cloudQuotaMb / 1024} GB" else "${prefs.cloudQuotaMb} MB"
-        tvStatVault.text = "$used / $quota"
+        tvTabCount.text = tabManager.tabs.size.toString()
     }
 
     private fun persistStats() {
         prefs.totalBlocked = shieldEngine.totalBlocked.get()
     }
 
-    private fun renderSpeedDial() {
+    // ─── Spacious 4×2 Home Quick Launch Grid ──────────────────────────────────────
+
+    private fun renderQuickLaunchGrid() {
         speedDialGrid.removeAllViews()
-        val margin = dp(7)
+        val inflater = LayoutInflater.from(this)
+        val gap = dp(8)
+
         bookmarks.forEachIndexed { idx, bm ->
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = getDrawable(R.drawable.bg_glass_card)
-                isFocusable = true
-                isClickable = true
-                setPadding(dp(16), dp(14), dp(16), dp(14))
-                layoutParams = GridLayout.LayoutParams().apply {
-                    width = 0
-                    height = ViewGroup.LayoutParams.WRAP_CONTENT
-                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                    setMargins(margin, margin, margin, margin)
-                }
-                setOnClickListener {
-                    clickFx(it)
-                    openUrlInActiveTab(bm.url)
-                }
-                setOnLongClickListener {
-                    confirmRemoveBookmark(idx)
-                    true
-                }
+            val host = ShieldEngine.extractHost(bm.url)?.removePrefix("www.") ?: bm.url
+            val tile = inflater.inflate(R.layout.item_home_tile, speedDialGrid, false)
+            val icon = tile.findViewById<ImageView>(R.id.ivTileIcon)
+            tile.findViewById<TextView>(R.id.tvTileTitle).text = bm.title
+            tile.findViewById<TextView>(R.id.tvTileSubtitle).text = host
+            icon.setImageResource(pickSiteIcon(host))
+            icon.setColorFilter(parseColorSafe(bm.accentHex))
+            tile.layoutParams = GridLayout.LayoutParams().apply {
+                width = 0
+                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                setMargins(gap, gap, gap, gap)
             }
-            attachGlassFocusMotion(card, 1.04f)
-
-            val monogram = TextView(this).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
-                gravity = Gravity.CENTER
-                text = bm.title.take(1).uppercase(Locale.ROOT)
-                setTextColor(Color.WHITE)
-                textSize = 18f
-                setTypeface(typeface, Typeface.BOLD)
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(12).toFloat()
-                    setColor(parseColorSafe(bm.accentHex))
-                }
+            attachFocusMotion(tile, 1.035f)
+            tile.setOnClickListener { clickFx(it); openUrlInActiveTab(bm.url) }
+            tile.setOnLongClickListener {
+                confirmRemoveBookmark(idx)
+                true
             }
-
-            val textCol = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginStart = dp(12)
-                }
-            }
-            val titleTv = TextView(this).apply {
-                text = bm.title
-                setTextColor(getColor(R.color.text_primary))
-                textSize = 15f
-                setTypeface(typeface, Typeface.BOLD)
-                maxLines = 1
-            }
-            val urlTv = TextView(this).apply {
-                text = bm.url.removePrefix("https://").removePrefix("http://").removePrefix("www.")
-                setTextColor(getColor(R.color.text_secondary))
-                textSize = 11f
-                maxLines = 1
-            }
-
-            textCol.addView(titleTv)
-            textCol.addView(urlTv)
-            card.addView(monogram)
-            card.addView(textCol)
-            speedDialGrid.addView(card)
+            speedDialGrid.addView(tile)
         }
+
+        // Utility tile: History
+        val histTile = inflater.inflate(R.layout.item_home_tile, speedDialGrid, false)
+        histTile.findViewById<ImageView>(R.id.ivTileIcon).apply {
+            setImageResource(R.drawable.ic_history)
+            setColorFilter(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+        }
+        histTile.findViewById<TextView>(R.id.tvTileTitle).text = "History"
+        histTile.findViewById<TextView>(R.id.tvTileSubtitle).text = "Recent visits"
+        histTile.layoutParams = GridLayout.LayoutParams().apply {
+            width = 0
+            columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+            setMargins(gap, gap, gap, gap)
+        }
+        attachFocusMotion(histTile, 1.035f)
+        histTile.setOnClickListener { clickFx(it); showHistoryDialog() }
+        speedDialGrid.addView(histTile)
+
+        // Utility tile: Add Site
+        val addTile = inflater.inflate(R.layout.item_home_tile, speedDialGrid, false)
+        addTile.findViewById<ImageView>(R.id.ivTileIcon).apply {
+            setImageResource(R.drawable.ic_plus)
+            setColorFilter(ContextCompat.getColor(this@MainActivity, R.color.accent_ice))
+        }
+        addTile.findViewById<TextView>(R.id.tvTileTitle).text = "Add Site"
+        addTile.findViewById<TextView>(R.id.tvTileSubtitle).text = "Pin shortcut"
+        addTile.layoutParams = GridLayout.LayoutParams().apply {
+            width = 0
+            columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+            setMargins(gap, gap, gap, gap)
+        }
+        attachFocusMotion(addTile, 1.035f)
+        addTile.setOnClickListener { clickFx(it); showAddBookmarkDialog() }
+        speedDialGrid.addView(addTile)
+    }
+
+    private fun pickSiteIcon(host: String): Int = when {
+        host.contains("music.youtube") -> R.drawable.ic_music
+        host.contains("youtube") || host.contains("dailymotion") || host.contains("vimeo") -> R.drawable.ic_play
+        host.contains("wikipedia") -> R.drawable.ic_book
+        host.contains("archive.org") -> R.drawable.ic_archive
+        host.contains("google") || host.contains("duckduckgo") || host.contains("startpage") -> R.drawable.ic_search
+        else -> R.drawable.ic_globe
     }
 
     private fun renderRecentStrip() {
         val recent = historyManager.recent(8)
-        recentRow.removeAllViews()
         if (recent.isEmpty()) {
             recentSection.visibility = View.GONE
             return
         }
         recentSection.visibility = View.VISIBLE
+        recentRow.removeAllViews()
+        val inflater = LayoutInflater.from(this)
         recent.forEach { entry ->
-            val pill = TextView(this).apply {
-                background = getDrawable(R.drawable.bg_dock_pill)
-                isFocusable = true
-                isClickable = true
-                setPadding(dp(14), dp(8), dp(14), dp(8))
-                text = entry.title.take(26)
-                setTextColor(getColor(R.color.text_primary))
-                textSize = 12f
-                maxLines = 1
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = dp(8) }
-                setOnClickListener {
-                    clickFx(it)
-                    openUrlInActiveTab(entry.url)
-                }
-            }
-            attachGlassFocusMotion(pill, 1.05f)
-            recentRow.addView(pill)
+            val chip = inflater.inflate(R.layout.item_recent_chip, recentRow, false)
+            chip.findViewById<TextView>(R.id.tvRecentTitle).text =
+                entry.title.ifBlank { ShieldEngine.extractHost(entry.url) ?: entry.url }
+            attachFocusMotion(chip, 1.03f)
+            chip.setOnClickListener { clickFx(it); openUrlInActiveTab(entry.url) }
+            recentRow.addView(chip)
         }
     }
 
+    // ─── Sleek Card Popovers (Shields, Quick Tools, Tabs) ─────────────────────────
+
+    private fun showQuickShieldsDialog() {
+        val view = layoutInflater.inflate(R.layout.dialog_shields_quick, null)
+        val dialog = AlertDialog.Builder(this, R.style.KyrosDialogTheme)
+            .setView(view)
+            .create()
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        val siteHost = ShieldEngine.extractHost(currentPageUrl)
+        val tvHost = view.findViewById<TextView>(R.id.tvQuickHost)
+        val tvSummary = view.findViewById<TextView>(R.id.tvQuickBlockedSummary)
+        val swSite = view.findViewById<SwitchMaterial>(R.id.swQuickSiteShield)
+        val ivIcon = view.findViewById<ImageView>(R.id.ivQuickShieldIcon)
+        val tvLevel = view.findViewById<TextView>(R.id.tvQuickLevel)
+        val tvCookies = view.findViewById<TextView>(R.id.tvQuickCookies)
+
+        val refreshState = {
+            val isUp = if (siteHost != null) shieldEngine.isSiteShieldsUp(siteHost) else shieldEngine.shieldsEnabled
+            tvHost.text = siteHost ?: "Kyros Shields"
+            tvSummary.text = "${shieldEngine.currentPageBlocked.get()} blocked here  ·  ${shieldEngine.totalBlocked.get()} total"
+            swSite.isChecked = isUp
+            ivIcon.setColorFilter(
+                ContextCompat.getColor(this, if (isUp) R.color.accent_ice else R.color.text_muted)
+            )
+            tvLevel.text = shieldEngine.shieldLevel.label
+            tvCookies.text = when (shieldEngine.cookieMode) {
+                CookieMode.BLOCK_THIRD_PARTY -> "3rd-party"
+                CookieMode.BLOCK_ALL -> "Block all"
+                CookieMode.ALLOW_ALL -> "Allow all"
+            }
+            updateShieldBadge()
+        }
+        refreshState()
+
+        swSite.setOnCheckedChangeListener { _, checked ->
+            if (siteHost != null) {
+                if (shieldEngine.isSiteShieldsUp(siteHost) != checked) {
+                    shieldEngine.toggleSiteShields(siteHost)
+                    prefs.allowlistedHosts = shieldEngine.getAllowlistedHosts()
+                }
+            } else {
+                shieldEngine.shieldsEnabled = checked
+                prefs.shieldsEnabled = checked
+            }
+            webView?.let { wv ->
+                if (!checked) CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
+                else applyCookiePolicy(wv)
+            }
+            refreshState()
+        }
+
+        view.findViewById<View>(R.id.rowQuickLevel).setOnClickListener {
+            val next = when (shieldEngine.shieldLevel) {
+                ShieldLevel.AGGRESSIVE -> ShieldLevel.STANDARD
+                ShieldLevel.STANDARD -> ShieldLevel.DISABLED
+                ShieldLevel.DISABLED -> ShieldLevel.AGGRESSIVE
+            }
+            shieldEngine.shieldLevel = next
+            prefs.shieldLevel = next
+            shieldEngine.shieldsEnabled = next != ShieldLevel.DISABLED
+            prefs.shieldsEnabled = next != ShieldLevel.DISABLED
+            refreshState()
+        }
+
+        view.findViewById<View>(R.id.rowQuickCookies).setOnClickListener {
+            val next = when (shieldEngine.cookieMode) {
+                CookieMode.BLOCK_THIRD_PARTY -> CookieMode.BLOCK_ALL
+                CookieMode.BLOCK_ALL -> CookieMode.ALLOW_ALL
+                CookieMode.ALLOW_ALL -> CookieMode.BLOCK_THIRD_PARTY
+            }
+            shieldEngine.cookieMode = next
+            prefs.cookieMode = next
+            applyCookiePolicy(webView)
+            refreshState()
+        }
+
+        view.findViewById<View>(R.id.btnQuickReport).setOnClickListener {
+            dialog.dismiss()
+            openSettings(SettingsActivity.SECTION_SHIELDS)
+        }
+        view.findViewById<View>(R.id.btnQuickAllSettings).setOnClickListener {
+            dialog.dismiss()
+            openSettings(SettingsActivity.SECTION_SHIELDS)
+        }
+
+        dialog.setOnDismissListener {
+            if (currentPageUrl != TabSnapshot.HOME_URL) webView?.reload()
+        }
+        dialog.show()
+    }
+
+    private fun showQuickMoreMenu() {
+        val view = layoutInflater.inflate(R.layout.dialog_more_menu, null)
+        val dialog = AlertDialog.Builder(this, R.style.KyrosDialogTheme)
+            .setView(view)
+            .create()
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        val (freeMb, totalMb) = getMemorySnapshotMb()
+        view.findViewById<TextView>(R.id.tvMenuRamBadge).text = "$freeMb / $totalMb MB free"
+
+        val grid = view.findViewById<GridLayout>(R.id.moreMenuGrid)
+        val actions = listOf(
+            Triple(R.drawable.ic_find, "Find on Page") { showFindOnPageDialog() },
+            Triple(R.drawable.ic_qr, "Phone QR") { showQrBridgeDialog() },
+            Triple(R.drawable.ic_cursor, if (cursorOverlay.cursorActive) "Cursor Off" else "Cursor On") { toggleCursorMode() },
+            Triple(R.drawable.ic_volume, "Audio & Video") { openSettings(SettingsActivity.SECTION_MEDIA) },
+            Triple(R.drawable.ic_moon, if (prefs.nightDimmerEnabled) "Tint Off" else "Night Tint") {
+                prefs.nightDimmerEnabled = !prefs.nightDimmerEnabled
+                applyNightDimmer(prefs.nightDimmerEnabled)
+            },
+            Triple(R.drawable.ic_save, "Save Offline") { saveCurrentPageOffline() },
+            Triple(R.drawable.ic_external, "External Player") { openInExternalPlayer() },
+            Triple(R.drawable.ic_bolt, "Boost RAM") { boostRamNow() },
+            Triple(R.drawable.ic_cloud, "Cloud Vault") { openSettings(SettingsActivity.SECTION_VAULT) },
+            Triple(R.drawable.ic_history, "History") { showHistoryDialog() },
+            Triple(R.drawable.ic_shield_check, "Shields") { openSettings(SettingsActivity.SECTION_SHIELDS) },
+            Triple(R.drawable.ic_settings, "All Settings") { openSettings(SettingsActivity.SECTION_GENERAL) }
+        )
+
+        val inflater = LayoutInflater.from(this)
+        actions.forEach { (iconRes, label, handler) ->
+            val card = inflater.inflate(R.layout.item_menu_action, grid, false)
+            val iv = card.findViewById<ImageView>(R.id.ivActionIcon)
+            iv.setImageResource(iconRes)
+            iv.setColorFilter(
+                ContextCompat.getColor(
+                    this,
+                    if (iconRes == R.drawable.ic_shield_check || iconRes == R.drawable.ic_settings) R.color.accent_ice else R.color.text_secondary
+                )
+            )
+            card.findViewById<TextView>(R.id.tvActionLabel).text = label
+            attachFocusMotion(card, 1.04f)
+            card.setOnClickListener {
+                clickFx(it)
+                dialog.dismiss()
+                handler()
+            }
+            grid.addView(card)
+        }
+        dialog.show()
+    }
+
+    private fun showTabsDialog() {
+        val view = layoutInflater.inflate(R.layout.dialog_tabs, null)
+        val dialog = AlertDialog.Builder(this, R.style.KyrosDialogTheme)
+            .setView(view)
+            .create()
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        val list = view.findViewById<LinearLayout>(R.id.tabsListContainer)
+        val header = view.findViewById<TextView>(R.id.tvTabsHeader)
+        header.text = "Tabs  (${tabManager.tabs.size})"
+
+        val inflater = LayoutInflater.from(this)
+        tabManager.tabs.forEachIndexed { idx, tab ->
+            val card = inflater.inflate(R.layout.item_tab_card, list, false)
+            val isActive = idx == tabManager.activeIndex
+            val host = if (tab.url == TabSnapshot.HOME_URL) "Home" else (ShieldEngine.extractHost(tab.url) ?: tab.url)
+            card.findViewById<ImageView>(R.id.ivTabIcon).apply {
+                setImageResource(if (tab.isPrivate) R.drawable.ic_incognito else R.drawable.ic_globe)
+                setColorFilter(ContextCompat.getColor(this@MainActivity, if (isActive) R.color.accent_ice else R.color.text_muted))
+            }
+            card.findViewById<TextView>(R.id.tvTabTitle).text = tab.title.ifBlank { host }
+            card.findViewById<TextView>(R.id.tvTabHost).text = if (tab.isPrivate) "Private  ·  $host" else host
+            card.findViewById<TextView>(R.id.tvTabBadge).visibility = if (isActive) View.VISIBLE else View.GONE
+            attachFocusMotion(card, 1.02f)
+            card.setOnClickListener {
+                dialog.dismiss()
+                webView?.let { tabManager.updateActive(scrollY = it.scrollY) }
+                tabManager.switchTo(idx)
+                showActiveTab()
+            }
+            card.findViewById<View>(R.id.btnCloseTab).setOnClickListener {
+                dialog.dismiss()
+                tabManager.closeTab(idx)
+                showActiveTab()
+            }
+            list.addView(card)
+        }
+
+        view.findViewById<View>(R.id.btnNewNormalTab).setOnClickListener {
+            dialog.dismiss()
+            tabManager.newTab(TabSnapshot.HOME_URL, isPrivate = false)
+            showDashboard()
+        }
+        view.findViewById<View>(R.id.btnNewPrivateTab).setOnClickListener {
+            dialog.dismiss()
+            tabManager.newTab(TabSnapshot.HOME_URL, isPrivate = true)
+            showDashboard()
+            Toast.makeText(this, "Private tab opened", Toast.LENGTH_SHORT).show()
+        }
+        dialog.show()
+    }
+
+    // ─── Focused Utility Dialogs ──────────────────────────────────────────────────
+
     private fun showHistoryDialog() {
-        val all = historyManager.all()
-        if (all.isEmpty()) {
-            Toast.makeText(this, "No browsing history yet.", Toast.LENGTH_SHORT).show()
+        val entries = historyManager.recent(30)
+        if (entries.isEmpty()) {
+            Toast.makeText(this, "No browsing history yet", Toast.LENGTH_SHORT).show()
             return
         }
-        val labels = all.map { "${it.title.take(36)}\n${it.url.removePrefix("https://").take(48)}" }.toTypedArray()
+        val labels = entries.map { "${it.title.take(36)}\n${ShieldEngine.extractHost(it.url) ?: it.url}" }.toTypedArray()
         AlertDialog.Builder(this, R.style.KyrosDialogTheme)
-            .setTitle("★ History (${all.size})")
-            .setItems(labels) { _, which ->
-                openUrlInActiveTab(all[which].url)
-            }
+            .setTitle("Browsing History")
+            .setItems(labels) { _, which -> openUrlInActiveTab(entries[which].url) }
             .setNeutralButton("Clear All") { _, _ ->
                 historyManager.clear()
                 renderRecentStrip()
-                Toast.makeText(this, "History cleared.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "History cleared", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Close", null)
             .show()
@@ -1063,229 +1082,25 @@ class MainActivity : AppCompatActivity() {
 
     private fun showFindOnPageDialog() {
         val wv = webView
-        if (wv == null || currentPageUrl == TabSnapshot.HOME_URL) {
-            Toast.makeText(this, "Open a webpage first.", Toast.LENGTH_SHORT).show()
+        if (wv == null || webViewContainer.visibility != View.VISIBLE) {
+            Toast.makeText(this, "Open a webpage first", Toast.LENGTH_SHORT).show()
             return
         }
         val input = EditText(this).apply {
-            hint = "Search text on this page…"
-            setTextColor(getColor(R.color.text_primary))
-            setHintTextColor(getColor(R.color.text_secondary))
+            hint = "Search text on page…"
+            setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+            setHintTextColor(ContextCompat.getColor(context, R.color.text_muted))
+            setPadding(dp(18), dp(14), dp(18), dp(14))
         }
         AlertDialog.Builder(this, R.style.KyrosDialogTheme)
             .setTitle("Find on Page")
             .setView(input)
             .setPositiveButton("Find") { _, _ ->
                 val q = input.text.toString().trim()
-                if (q.isNotEmpty()) {
-                    wv.findAllAsync(q)
-                    Toast.makeText(this, "Searching \"$q\" (use Settings → Next Match)", Toast.LENGTH_SHORT).show()
-                }
+                if (q.isNotEmpty()) wv.findAllAsync(q)
             }
-            .setNeutralButton("Clear") { _, _ -> wv.clearMatches() }
-            .setNegativeButton("Close", null)
-            .show()
-    }
-
-    private fun showZoomPicker() {
-        val levels = arrayOf(80, 100, 115, 130, 150)
-        val labels = levels.map { "$it%" }.toTypedArray()
-        val currentIdx = levels.indexOf(prefs.pageZoomPercent).coerceAtLeast(1)
-        AlertDialog.Builder(this, R.style.KyrosDialogTheme)
-            .setTitle("TV Reading Text Size")
-            .setSingleChoiceItems(labels, currentIdx) { d, idx ->
-                val zoom = levels[idx]
-                prefs.pageZoomPercent = zoom
-                webView?.settings?.textZoom = zoom
-                Toast.makeText(this, "Text zoom set to $zoom%", Toast.LENGTH_SHORT).show()
-                d.dismiss()
-            }
-            .show()
-    }
-
-    private fun showShieldsDialog() {
-        val siteHost = ShieldEngine.extractHost(currentPageUrl)
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(16), dp(22), dp(8))
-        }
-
-        val stats = TextView(this).apply {
-            text = "Page blocked: ${shieldEngine.currentPageBlocked.get()} • " +
-                "Total: ${shieldEngine.totalBlocked.get()} (${shieldEngine.estimatedDataSavedLabel()} saved)\n" +
-                "Active rules: ${shieldEngine.domainCount()} • Cookies: ${shieldEngine.cookieMode.label}"
-            setTextColor(getColor(R.color.kyros_cyan))
-            textSize = 13f
-            setTypeface(typeface, Typeface.BOLD)
-        }
-        container.addView(stats)
-
-        if (siteHost != null) {
-            container.addView(CheckBox(this).apply {
-                text = "Shields UP for $siteHost"
-                isChecked = shieldEngine.isSiteShieldsUp(siteHost)
-                setTextColor(getColor(R.color.text_primary))
-                setOnCheckedChangeListener { _, _ ->
-                    val nowUp = shieldEngine.toggleSiteShields(siteHost)
-                    prefs.allowlistedHosts = shieldEngine.getAllowlistedHosts()
-                    webView?.let { wv ->
-                        if (!nowUp) CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
-                        else applyCookiePolicy(wv)
-                    }
-                    updateShieldBadge()
-                }
-            })
-        }
-
-        fun addToggle(label: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
-            container.addView(CheckBox(this).apply {
-                text = label
-                isChecked = checked
-                setTextColor(getColor(R.color.text_primary))
-                setOnCheckedChangeListener { _, isChecked -> onToggle(isChecked) }
-            })
-        }
-
-        addToggle("Aggressive Mode (Block 3P scripts & frames)", shieldEngine.shieldLevel == ShieldLevel.AGGRESSIVE) {
-            val level = if (it) ShieldLevel.AGGRESSIVE else ShieldLevel.STANDARD
-            shieldEngine.shieldLevel = level
-            prefs.shieldLevel = level
-            updateShieldBadge()
-        }
-        addToggle("Block Ads, Trackers & Popunders", shieldEngine.shieldsEnabled) {
-            shieldEngine.shieldsEnabled = it
-            prefs.shieldsEnabled = it
-            updateShieldBadge()
-        }
-        addToggle("Block Ad Redirects & Popunders", shieldEngine.blockAdRedirectsEnabled) {
-            shieldEngine.blockAdRedirectsEnabled = it
-            prefs.blockAdRedirectsEnabled = it
-        }
-        addToggle("YouTube & YT Music Ad Skipper (Fetch + XHR)", shieldEngine.ytAdSkipperEnabled) {
-            shieldEngine.ytAdSkipperEnabled = it
-            prefs.ytAdSkipperEnabled = it
-        }
-        addToggle("Smooth Video (Force H.264 HW Decode)", shieldEngine.forceH264Enabled) {
-            shieldEngine.forceH264Enabled = it
-            prefs.forceH264Enabled = it
-        }
-        addToggle("Block Cookie Banners & GDPR Popups", shieldEngine.blockCookieBannersEnabled) {
-            shieldEngine.blockCookieBannersEnabled = it
-            prefs.blockCookieBannersEnabled = it
-        }
-        addToggle("Anti-Fingerprinting Shield (CPU/RAM/Battery)", shieldEngine.antiFingerprintEnabled) {
-            shieldEngine.antiFingerprintEnabled = it
-            prefs.antiFingerprintEnabled = it
-        }
-        addToggle("Upgrade HTTP → HTTPS", shieldEngine.httpsUpgradeEnabled) {
-            shieldEngine.httpsUpgradeEnabled = it
-            prefs.httpsUpgradeEnabled = it
-        }
-        addToggle("Strip Tracking Params (utm, fbclid, gclid, si)", shieldEngine.stripTrackingEnabled) {
-            shieldEngine.stripTrackingEnabled = it
-            prefs.stripTrackingEnabled = it
-        }
-        addToggle("Cosmetic Ad-Slot Hiding & Sweeper", shieldEngine.cosmeticFilterEnabled) {
-            shieldEngine.cosmeticFilterEnabled = it
-            prefs.cosmeticFilterEnabled = it
-        }
-        addToggle("Block Pop-up Windows", shieldEngine.blockPopupsEnabled) {
-            shieldEngine.blockPopupsEnabled = it
-            prefs.blockPopupsEnabled = it
-        }
-
-        AlertDialog.Builder(this, R.style.KyrosDialogTheme)
-            .setTitle("🛡 Kyros Shield Controls")
-            .setView(ScrollView(this).apply { addView(container) })
-            .setPositiveButton("All Shields Settings") { _, _ ->
-                startActivity(Intent(this, ShieldsSettingsActivity::class.java))
-            }
-            .setNeutralButton("Report Site") { _, _ -> showReportBrokenSiteDialog() }
-            .setNegativeButton("Reload & Close") { _, _ ->
-                if (currentPageUrl != TabSnapshot.HOME_URL) webView?.reload()
-            }
-            .show()
-    }
-
-    private fun showReportBrokenSiteDialog() {
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(14), dp(22), dp(8))
-        }
-        val info = TextView(this).apply {
-            text = "Reporting: ${ShieldEngine.extractHost(currentPageUrl) ?: currentPageUrl}\n" +
-                if (prefs.storeBrokenReportContact) {
-                    "Contact info is saved locally for future reports."
-                } else {
-                    "Saving contact info is OFF in Shields Settings."
-                }
-            setTextColor(getColor(R.color.text_secondary))
-            textSize = 12f
-        }
-        val contactIn = EditText(this).apply {
-            hint = "Optional contact (email or handle)"
-            if (prefs.storeBrokenReportContact) setText(prefs.brokenReportContact)
-            setTextColor(getColor(R.color.text_primary))
-            setHintTextColor(getColor(R.color.text_secondary))
-        }
-        layout.addView(info)
-        if (prefs.storeBrokenReportContact) layout.addView(contactIn)
-
-        AlertDialog.Builder(this, R.style.KyrosDialogTheme)
-            .setTitle("Report Broken Site")
-            .setView(layout)
-            .setPositiveButton("Save Locally") { _, _ ->
-                if (prefs.storeBrokenReportContact) {
-                    prefs.brokenReportContact = contactIn.text.toString()
-                }
-                Toast.makeText(this, "Saved broken site note locally (no telemetry sent).", Toast.LENGTH_LONG).show()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun showCookieModePicker() {
-        val modes = CookieMode.values()
-        val labels = modes.map { it.label }.toTypedArray()
-        AlertDialog.Builder(this, R.style.KyrosDialogTheme)
-            .setTitle("Cookie Blocker Mode")
-            .setSingleChoiceItems(labels, modes.indexOf(shieldEngine.cookieMode)) { dialog, idx ->
-                val chosen = modes[idx]
-                shieldEngine.cookieMode = chosen
-                prefs.cookieMode = chosen
-                applyCookiePolicy(webView)
-                Toast.makeText(this, "Cookies: ${chosen.label}", Toast.LENGTH_SHORT).show()
-                dialog.dismiss()
-            }
-            .show()
-    }
-
-    private fun showTabsDialog() {
-        val labels = tabManager.tabs.mapIndexed { idx, t ->
-            val mark = if (idx == tabManager.activeIndex) "▶ " else ""
-            val priv = if (t.isPrivate) "[Private] " else ""
-            "$mark$priv${t.title.take(36)}"
-        }.toTypedArray()
-
-        AlertDialog.Builder(this, R.style.KyrosDialogTheme)
-            .setTitle("Tabs (1 Live in RAM)")
-            .setItems(labels) { _, which ->
-                webView?.let { tabManager.updateActive(scrollY = it.scrollY) }
-                tabManager.switchTo(which)
-                showActiveTab()
-            }
-            .setPositiveButton("+ New Tab") { _, _ ->
-                tabManager.newTab(TabSnapshot.HOME_URL, isPrivate = false)
-                showDashboard()
-            }
-            .setNeutralButton("+ Private") { _, _ ->
-                tabManager.newTab(TabSnapshot.HOME_URL, isPrivate = true)
-                showDashboard()
-            }
-            .setNegativeButton("Close Current") { _, _ ->
-                tabManager.closeTab(tabManager.activeIndex)
-                showActiveTab()
-            }
+            .setNeutralButton("Next") { _, _ -> wv.findNext(true) }
+            .setNegativeButton("Clear") { _, _ -> wv.clearMatches() }
             .show()
     }
 
@@ -1293,42 +1108,39 @@ class MainActivity : AppCompatActivity() {
         phoneBridge?.stop()
         val server = PhoneBridgeServer { incoming ->
             mainHandler.post {
-                Toast.makeText(this, "Opening from phone…", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Opening link from phone…", Toast.LENGTH_SHORT).show()
                 openInput(incoming)
             }
         }
         val url = server.start()
         if (url == null) {
-            Toast.makeText(this, "Connect TV to Wi-Fi first to use Phone QR.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Connect TV to Wi-Fi first to use Phone QR", Toast.LENGTH_LONG).show()
             return
         }
         phoneBridge = server
 
-        val layout = LinearLayout(this).apply {
+        val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(24), dp(20), dp(24), dp(16))
+            addView(ImageView(context).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(210), dp(210))
+                setImageBitmap(PhoneBridgeServer.generateQrBitmap(url, 420))
+            })
+            addView(TextView(context).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(12) }
+                text = "LAN-only  ·  128-bit token  ·  Expires in 5 min\n$url"
+                gravity = Gravity.CENTER
+                setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
+                textSize = 12f
+            })
         }
-        val img = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(210), dp(210))
-            setImageBitmap(PhoneBridgeServer.generateQrBitmap(url, 420))
-        }
-        val info = TextView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(12) }
-            text = "LAN-only • 128-bit token • Auto-expires in 5 min\n$url"
-            gravity = Gravity.CENTER
-            setTextColor(getColor(R.color.text_secondary))
-            textSize = 12f
-        }
-        layout.addView(img)
-        layout.addView(info)
-
         AlertDialog.Builder(this, R.style.KyrosDialogTheme)
-            .setTitle("Send URL from Phone")
-            .setView(layout)
+            .setTitle("Send Link from Phone")
+            .setView(box)
             .setNegativeButton("Close", null)
             .setOnDismissListener {
                 phoneBridge?.stop()
@@ -1337,352 +1149,70 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showCloudVaultDialog() {
-        val used = vaultManager.usedBytes()
-        val quota = vaultManager.quotaBytes()
-        val pct = if (quota > 0) ((used * 100L) / quota).toInt().coerceIn(0, 100) else 0
-        val files = vaultManager.listLocalFiles()
-
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(18), dp(22), dp(12))
-        }
-
-        val quotaTv = TextView(this).apply {
-            text = "Vault: ${vaultManager.formatBytes(used)} / ${prefs.cloudQuotaMb} MB ($pct%)\n" +
-                "Cache: ${vaultManager.formatBytes(vaultManager.cacheDirSizeBytes())} • " +
-                "Saved files: ${files.size}\n" +
-                "WebDAV (HTTPS + Keystore encrypted): ${if (prefs.webDavUrl.isBlank()) "Not configured" else "Ready"}"
-            setTextColor(getColor(R.color.text_primary))
-            textSize = 13f
-        }
-        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(8)
-            ).apply { topMargin = dp(10); bottomMargin = dp(12) }
-            max = 100
-            progress = pct
-        }
-        layout.addView(quotaTv)
-        layout.addView(bar)
-
-        val actions = arrayOf(
-            "Save Current Page Offline (.mht)",
-            "Browse Saved Offline Files (${files.size})",
-            "Backup & Upload Bookmarks (HTTPS WebDAV)",
-            "Restore Bookmarks (HTTPS WebDAV)",
-            "Configure Cloud Vault & Quota (500 MB / 1 GB)",
-            "Delete All Local Vault Files"
-        )
-
-        AlertDialog.Builder(this, R.style.KyrosDialogTheme)
-            .setTitle("☁ Kyros Cloud Vault (Free)")
-            .setView(layout)
-            .setItems(actions) { _, which ->
-                when (which) {
-                    0 -> saveCurrentPageOffline()
-                    1 -> showSavedVaultFiles()
-                    2 -> backupAndUploadBookmarks()
-                    3 -> restoreBookmarksFromCloud()
-                    4 -> showWebDavConfigDialog()
-                    5 -> {
-                        vaultManager.listLocalFiles().forEach { it.file.delete() }
-                        refreshDashboardStats()
-                        Toast.makeText(this, "Local vault cleared.", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-            .setNegativeButton("Close", null)
-            .show()
-    }
-
-    private fun showSavedVaultFiles() {
-        val files = vaultManager.listLocalFiles()
-        if (files.isEmpty()) {
-            Toast.makeText(this, "No saved offline files yet.", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val labels = files.map { "${it.name} (${vaultManager.formatBytes(it.sizeBytes)})" }.toTypedArray()
-        AlertDialog.Builder(this, R.style.KyrosDialogTheme)
-            .setTitle("Saved Offline Files")
-            .setItems(labels) { _, which ->
-                val f = files[which].file
-                val vaultRoot = vaultManager.vaultDir.canonicalPath + File.separator
-                if (!f.canonicalPath.startsWith(vaultRoot)) {
-                    Toast.makeText(this, "Blocked invalid file path.", Toast.LENGTH_SHORT).show()
-                    return@setItems
-                }
-                if (f.name.endsWith(".json", true)) {
-                    val preview = f.readText().take(2000)
-                    AlertDialog.Builder(this, R.style.KyrosDialogTheme)
-                        .setTitle(f.name)
-                        .setMessage(preview)
-                        .setPositiveButton("Close", null)
-                        .show()
-                } else {
-                    AlertDialog.Builder(this, R.style.KyrosDialogTheme)
-                        .setTitle(f.name)
-                        .setMessage(
-                            "Offline web archive (${vaultManager.formatBytes(f.length())}).\n" +
-                                "Stored securely inside Kyros Cloud Vault.\n\n" +
-                                "Tip: Configure HTTPS WebDAV in Cloud Vault to sync it across devices."
-                        )
-                        .setNegativeButton("Delete") { _, _ ->
-                            f.delete()
-                            refreshDashboardStats()
-                            Toast.makeText(this, "Deleted ${f.name}", Toast.LENGTH_SHORT).show()
-                        }
-                        .setPositiveButton("Close", null)
-                        .show()
-                }
-            }
-            .setNegativeButton("Close", null)
-            .show()
-    }
-
     private fun saveCurrentPageOffline() {
         val wv = webView
         if (wv == null || currentPageUrl == TabSnapshot.HOME_URL) {
-            Toast.makeText(this, "Open a webpage first to save it offline.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Open a webpage first to save offline", Toast.LENGTH_SHORT).show()
             return
         }
-        val targetFile = vaultManager.buildOfflineArchiveFile(tabManager.activeTab.title)
-        wv.saveWebArchive(targetFile.absolutePath, false) { path ->
-            refreshDashboardStats()
-            val msg = if (path != null) "Saved offline: ${File(path).name}" else "Could not save page."
-            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private fun backupAndUploadBookmarks() {
-        val backupFile = vaultManager.exportBookmarksBackup(bookmarks)
-        refreshDashboardStats()
-        if (prefs.webDavUrl.isBlank()) {
-            Toast.makeText(
-                this,
-                "Saved locally (${backupFile.name}). Set HTTPS WebDAV URL to sync.",
-                Toast.LENGTH_LONG
-            ).show()
-            return
-        }
-        ioExecutor.execute {
-            val result = vaultManager.uploadFileToWebDav(backupFile)
-            mainHandler.post { Toast.makeText(this, result.message, Toast.LENGTH_LONG).show() }
-        }
-    }
-
-    private fun restoreBookmarksFromCloud() {
-        ioExecutor.execute {
-            val (result, restored) = vaultManager.pullBookmarksFromWebDav()
+        val out = vaultManager.buildOfflineArchiveFile(wv.title ?: "page")
+        wv.saveWebArchive(out.absolutePath, false) { saved ->
             mainHandler.post {
-                if (result.success && !restored.isNullOrEmpty()) {
-                    bookmarks = restored.toMutableList()
-                    prefs.saveBookmarks(bookmarks)
-                    renderSpeedDial()
-                }
-                Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
+                Toast.makeText(
+                    this,
+                    if (saved != null) "Saved offline to Cloud Vault" else "Failed to save archive",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         }
-    }
-
-    private fun showWebDavConfigDialog() {
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(14), dp(20), dp(8))
-        }
-        val urlInput = EditText(this).apply {
-            hint = "HTTPS WebDAV URL (https://cloud.example/dav/Kyros)"
-            setText(prefs.webDavUrl)
-            setTextColor(getColor(R.color.text_primary))
-            setHintTextColor(getColor(R.color.text_secondary))
-        }
-        val userInput = EditText(this).apply {
-            hint = "Username (encrypted with Android Keystore)"
-            setText(prefs.webDavUser)
-            setTextColor(getColor(R.color.text_primary))
-            setHintTextColor(getColor(R.color.text_secondary))
-        }
-        val passInput = EditText(this).apply {
-            hint = "App Password (AES-256-GCM encrypted)"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setText(prefs.webDavPassword)
-            setTextColor(getColor(R.color.text_primary))
-            setHintTextColor(getColor(R.color.text_secondary))
-        }
-        val quotaToggle = CheckBox(this).apply {
-            text = "Use 1 GB target quota (unchecked = 500 MB)"
-            isChecked = prefs.cloudQuotaMb >= 1024
-            setTextColor(getColor(R.color.text_primary))
-        }
-        layout.addView(urlInput)
-        layout.addView(userInput)
-        layout.addView(passInput)
-        layout.addView(quotaToggle)
-
-        AlertDialog.Builder(this, R.style.KyrosDialogTheme)
-            .setTitle("Cloud Vault Config (Encrypted)")
-            .setView(layout)
-            .setPositiveButton("Save") { _, _ ->
-                prefs.webDavUrl = urlInput.text.toString()
-                prefs.webDavUser = userInput.text.toString()
-                prefs.webDavPassword = passInput.text.toString()
-                prefs.cloudQuotaMb = if (quotaToggle.isChecked) 1024 else 500
-                refreshDashboardStats()
-                Toast.makeText(this, "Encrypted settings saved.", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun showSettingsDialog() {
-        val currentEngine = SearchEngines.byId(prefs.searchEngineId)
-        val options = arrayOf(
-            "🛡 Shields Settings (Full Panel)",
-            "Search Engine: ${currentEngine.label}",
-            "Audio Boost & TV Volume: ${prefs.audioPreset.label}",
-            "Smooth Video (H.264 HW): ${if (shieldEngine.forceH264Enabled) "ON" else "OFF"}",
-            "Find on Page",
-            "Next Match on Page",
-            "TV Reading Text Size: ${prefs.pageZoomPercent}%",
-            "Night Tint Eye-Care: ${if (prefs.nightDimmerEnabled) "ON" else "OFF"}",
-            "History (${historyManager.all().size} entries)",
-            "Open Current Link in External Player (VLC / MX)",
-            "Cookie Mode: ${shieldEngine.cookieMode.label}",
-            "Bookmark Current Page",
-            "User-Agent: ${if (prefs.desktopUserAgent) "Desktop" else "TV/Mobile"}",
-            "Default Cursor on Load: ${if (prefs.cursorEnabledByDefault) "ON" else "OFF"}",
-            "Clear History, Cookies & Cache on Exit: ${if (prefs.clearOnExit) "ON" else "OFF"}",
-            "Update Live Blocklist (OISD Small, HTTPS)",
-            "Boost RAM & Clear Cache Now"
-        )
-
-        AlertDialog.Builder(this, R.style.KyrosDialogTheme)
-            .setTitle("⚙ Kyros Settings")
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> startActivity(Intent(this, ShieldsSettingsActivity::class.java))
-                    1 -> showSearchEnginePicker()
-                    2 -> showAudioControlDialog()
-                    3 -> {
-                        val next = !shieldEngine.forceH264Enabled
-                        shieldEngine.forceH264Enabled = next
-                        prefs.forceH264Enabled = next
-                        Toast.makeText(
-                            this,
-                            "Smooth Video (H.264 HW): ${if (next) "ON" else "OFF"} — reload page",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                    4 -> showFindOnPageDialog()
-                    5 -> webView?.findNext(true)
-                    6 -> showZoomPicker()
-                    7 -> applyNightDimmer(!prefs.nightDimmerEnabled, showToast = true)
-                    8 -> showHistoryDialog()
-                    9 -> openInExternalPlayer()
-                    10 -> showCookieModePicker()
-                    11 -> bookmarkCurrentPage()
-                    12 -> {
-                        prefs.desktopUserAgent = !prefs.desktopUserAgent
-                        webView?.settings?.userAgentString =
-                            if (prefs.desktopUserAgent) DESKTOP_UA else cleanMobileUa.ifEmpty { MOBILE_UA }
-                        Toast.makeText(this, "User-Agent updated. Reload page.", Toast.LENGTH_SHORT).show()
-                    }
-                    13 -> {
-                        prefs.cursorEnabledByDefault = !prefs.cursorEnabledByDefault
-                        Toast.makeText(
-                            this,
-                            "Cursor default: ${if (prefs.cursorEnabledByDefault) "ON" else "OFF"}",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                    14 -> {
-                        prefs.clearOnExit = !prefs.clearOnExit
-                        Toast.makeText(
-                            this,
-                            "Clear on exit: ${if (prefs.clearOnExit) "ON" else "OFF"}",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                    15 -> updateRemoteBlocklist()
-                    16 -> boostRamNow()
-                }
-            }
-            .setNegativeButton("Close", null)
-            .show()
     }
 
     private fun openInExternalPlayer() {
-        if (currentPageUrl == TabSnapshot.HOME_URL || !shieldEngine.isAllowedNavigationScheme(currentPageUrl)) {
-            Toast.makeText(this, "Open a video page or stream link first.", Toast.LENGTH_SHORT).show()
+        if (currentPageUrl == TabSnapshot.HOME_URL) {
+            Toast.makeText(this, "Open a video page first", Toast.LENGTH_SHORT).show()
             return
         }
         try {
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(Uri.parse(currentPageUrl), "video/*")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            startActivity(Intent.createChooser(intent, "Play stream with"))
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(currentPageUrl)))
         } catch (_: Exception) {
-            Toast.makeText(this, "No external video player installed.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "No external video app available", Toast.LENGTH_SHORT).show()
         }
-    }
-
-    private fun showSearchEnginePicker() {
-        val labels = SearchEngines.ALL.map { it.label }.toTypedArray()
-        AlertDialog.Builder(this, R.style.KyrosDialogTheme)
-            .setTitle("Search Engine")
-            .setItems(labels) { _, idx ->
-                val chosen = SearchEngines.ALL[idx]
-                prefs.searchEngineId = chosen.id
-                updateGreeting()
-                Toast.makeText(this, "Search set to ${chosen.label}", Toast.LENGTH_SHORT).show()
-            }
-            .show()
-    }
-
-    private fun bookmarkCurrentPage() {
-        if (currentPageUrl == TabSnapshot.HOME_URL) {
-            Toast.makeText(this, "Open a page first.", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val title = tabManager.activeTab.title.take(24)
-        bookmarks.add(Bookmark(title, currentPageUrl, "#00F0FF"))
-        prefs.saveBookmarks(bookmarks)
-        renderSpeedDial()
-        Toast.makeText(this, "Added to Quick Launch!", Toast.LENGTH_SHORT).show()
     }
 
     private fun showAddBookmarkDialog() {
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(14), dp(20), dp(8))
-        }
         val titleIn = EditText(this).apply {
-            hint = "Name (e.g. News)"
-            setTextColor(getColor(R.color.text_primary))
-            setHintTextColor(getColor(R.color.text_secondary))
+            hint = "Site name"
+            setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+            setHintTextColor(ContextCompat.getColor(context, R.color.text_muted))
+            setPadding(dp(16), dp(12), dp(16), dp(12))
         }
         val urlIn = EditText(this).apply {
-            hint = "https://..."
-            setTextColor(getColor(R.color.text_primary))
-            setHintTextColor(getColor(R.color.text_secondary))
+            hint = "https://example.com"
+            setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+            setHintTextColor(ContextCompat.getColor(context, R.color.text_muted))
+            setPadding(dp(16), dp(12), dp(16), dp(12))
         }
-        layout.addView(titleIn)
-        layout.addView(urlIn)
-
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(10), dp(18), dp(4))
+            addView(titleIn)
+            addView(urlIn)
+        }
         AlertDialog.Builder(this, R.style.KyrosDialogTheme)
-            .setTitle("Add Quick Launch Site")
-            .setView(layout)
-            .setPositiveButton("Add") { _, _ ->
-                val name = titleIn.text.toString().trim().ifEmpty { "Site" }
-                val raw = urlIn.text.toString().trim()
-                if (raw.isNotEmpty()) {
-                    val finalUrl = if (raw.startsWith("https://", true) || raw.startsWith("http://", true)) {
-                        raw
-                    } else "https://$raw"
-                    bookmarks.add(Bookmark(name, finalUrl, "#FF2A6D"))
+            .setTitle("Pin Quick Launch Site")
+            .setView(box)
+            .setPositiveButton("Pin") { _, _ ->
+                val rawUrl = urlIn.text.toString().trim()
+                val name = titleIn.text.toString().trim().ifEmpty { rawUrl }
+                val finalUrl = if (rawUrl.startsWith("http://", true) || rawUrl.startsWith("https://", true)) {
+                    rawUrl
+                } else {
+                    "https://$rawUrl"
+                }
+                if (rawUrl.isNotEmpty() && shieldEngine.isAllowedNavigationScheme(finalUrl)) {
+                    bookmarks.add(Bookmark(name, finalUrl, "#5B9BFF"))
                     prefs.saveBookmarks(bookmarks)
-                    renderSpeedDial()
+                    renderQuickLaunchGrid()
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -1690,32 +1220,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun confirmRemoveBookmark(index: Int) {
-        val bm = bookmarks.getOrNull(index) ?: return
+        val target = bookmarks.getOrNull(index) ?: return
         AlertDialog.Builder(this, R.style.KyrosDialogTheme)
-            .setTitle("Remove ${bm.title}?")
+            .setTitle("Remove ${target.title}?")
             .setPositiveButton("Remove") { _, _ ->
                 bookmarks.removeAt(index)
                 prefs.saveBookmarks(bookmarks)
-                renderSpeedDial()
+                renderQuickLaunchGrid()
             }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
-    private fun updateRemoteBlocklist() {
-        Toast.makeText(this, "Downloading validated HTTPS blocklist…", Toast.LENGTH_SHORT).show()
-        ioExecutor.execute {
-            val res = vaultManager.downloadBlocklistUpdate(prefs.customBlocklistUrl)
-            if (res.success) {
-                val f = File(filesDir, "custom_shield_domains.txt")
-                if (f.exists()) f.inputStream().use { shieldEngine.loadDomainsFromStream(it) }
-            }
-            mainHandler.post {
-                Toast.makeText(this, res.message, Toast.LENGTH_LONG).show()
-                tvEngineStatus.text = "Kyros Shield: ${shieldEngine.shieldLevel.label} • ${shieldEngine.domainCount()} rules"
-            }
-        }
-    }
+    // ─── Keys & Lifecycle ─────────────────────────────────────────────────────────
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_MENU && event.action == KeyEvent.ACTION_UP) {
@@ -1728,28 +1245,24 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchKeyEvent(event)
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
+    private fun navigateBack() {
         if (customVideoView != null) {
             exitFullscreenVideo()
             return
         }
-        navigateBack()
-    }
-
-    private fun navigateBack() {
         if (webViewContainer.visibility == View.VISIBLE && webView?.canGoBack() == true) {
             webView?.goBack()
             return
         }
         if (webViewContainer.visibility == View.VISIBLE) {
+            forgetClosedSiteIfNeeded(currentPageUrl, null)
             tabManager.updateActive(url = TabSnapshot.HOME_URL, title = "New Tab", scrollY = 0)
             showDashboard()
             return
         }
         val now = System.currentTimeMillis()
         if (now - lastBackPressMs < 2000L) {
-            super.onBackPressed()
+            finish()
         } else {
             lastBackPressMs = now
             Toast.makeText(this, "Press BACK again to exit", Toast.LENGTH_SHORT).show()
@@ -1783,16 +1296,20 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         syncShieldSettingsFromPrefs()
+        cursorOverlay.setSpeedMultiplier(prefs.cursorSpeed.multiplier)
+        applyNightDimmer(prefs.nightDimmerEnabled)
+        applyAudioPreset(prefs.audioPreset)
         webView?.let { wv ->
             wv.settings.javaScriptEnabled = !prefs.blockScriptsEnabled
+            wv.settings.textZoom = prefs.pageZoomPercent
+            wv.settings.userAgentString = if (prefs.desktopUserAgent) DESKTOP_UA else cleanMobileUa.ifEmpty { MOBILE_UA }
             applyCookiePolicy(wv)
         }
         updateShieldBadge()
         webView?.resumeTimers()
         webView?.onResume()
         if (homeDashboard.visibility == View.VISIBLE) {
-            updateGreeting()
-            refreshDashboardStats()
+            renderRecentStrip()
         }
     }
 
@@ -1801,9 +1318,7 @@ class MainActivity : AppCompatActivity() {
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
             webView?.clearCache(false)
         }
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND &&
-            webViewContainer.visibility != View.VISIBLE
-        ) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND && webViewContainer.visibility != View.VISIBLE) {
             destroyWebView()
         }
     }
@@ -1842,7 +1357,7 @@ class MainActivity : AppCompatActivity() {
     private fun parseColorSafe(hex: String): Int = try {
         Color.parseColor(hex)
     } catch (_: Exception) {
-        Color.parseColor("#8B5CF6")
+        Color.parseColor("#5B9BFF")
     }
 
     companion object {

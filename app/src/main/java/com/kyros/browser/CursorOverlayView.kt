@@ -72,39 +72,46 @@ class CursorOverlayView @JvmOverloads constructor(
 
     private val density = context.resources.displayMetrics.density
     private val minTapNudge = 11f * density
-    private val maxSpeedPxPerSec = 980f * density
+    private val baseMaxSpeedPxPerSec = 980f * density
+    private var speedMultiplier = 1.0f
+    private val maxSpeedPxPerSec: Float
+        get() = baseMaxSpeedPxPerSec * speedMultiplier
     private val accelRate = 6.2f
     private val frictionRate = 11.5f
     private val edgeZonePx = 68f * density
     private val maxScrollPxPerSec = 1080f * density
-    private val pointerRadius = 11.5f * density
-    private val haloRadius = 18.5f * density
+    private val pointerRadius = 11f * density
+    private val haloRadius = 19f * density
 
     private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#3800F0FF")
+        color = Color.parseColor("#335B9BFF")
         style = Paint.Style.FILL
     }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#EB8B5CF6")
+        color = Color.parseColor("#E818181D")
         style = Paint.Style.FILL
     }
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
+        color = Color.parseColor("#F4F4F5")
         style = Paint.Style.STROKE
-        strokeWidth = 2.2f * density
+        strokeWidth = 2.1f * density
     }
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#70000000")
+        color = Color.parseColor("#75000000")
         style = Paint.Style.FILL
     }
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#00F0FF")
+        color = Color.parseColor("#5B9BFF")
         style = Paint.Style.FILL
     }
     private val ripplePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#00F0FF")
+        color = Color.parseColor("#5B9BFF")
         style = Paint.Style.STROKE
-        strokeWidth = 2.5f * density
+        strokeWidth = 2.2f * density
+    }
+
+    fun setSpeedMultiplier(multiplier: Float) {
+        speedMultiplier = multiplier.coerceIn(0.5f, 2.0f)
     }
 
     private val handler = Handler(Looper.getMainLooper())

@@ -27,6 +27,12 @@ object SearchEngines {
     fun byId(id: String?): SearchEngineOption = ALL.find { it.id == id } ?: ALL[1]
 }
 
+enum class CursorSpeed(val label: String, val multiplier: Float) {
+    SLOW("Slow", 0.75f),
+    NORMAL("Normal", 1.0f),
+    FAST("Fast", 1.38f)
+}
+
 class PreferencesStore(context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("kyros_browser_prefs", Context.MODE_PRIVATE)
@@ -184,6 +190,18 @@ class PreferencesStore(context: Context) {
         get() = prefs.getBoolean("cursor_enabled", true)
         set(value) = prefs.edit().putBoolean("cursor_enabled", value).apply()
 
+    var cursorSpeed: CursorSpeed
+        get() = when (prefs.getString("cursor_speed", CursorSpeed.NORMAL.name)) {
+            CursorSpeed.SLOW.name -> CursorSpeed.SLOW
+            CursorSpeed.FAST.name -> CursorSpeed.FAST
+            else -> CursorSpeed.NORMAL
+        }
+        set(value) = prefs.edit().putString("cursor_speed", value.name).apply()
+
+    var startupRestoreSession: Boolean
+        get() = prefs.getBoolean("startup_restore_session", false)
+        set(value) = prefs.edit().putBoolean("startup_restore_session", value).apply()
+
     var pageZoomPercent: Int
         get() = prefs.getInt("page_zoom_pct", 100)
         set(value) = prefs.edit().putInt("page_zoom_pct", value.coerceIn(75, 175)).apply()
@@ -207,7 +225,7 @@ class PreferencesStore(context: Context) {
                     Bookmark(
                         title = obj.getString("title"),
                         url = url,
-                        accentHex = obj.optString("accent", "#00D4FF")
+                        accentHex = obj.optString("accent", "#5B9BFF")
                     )
                 )
             }
@@ -231,11 +249,11 @@ class PreferencesStore(context: Context) {
     }
 
     private fun defaultBookmarks() = listOf(
-        Bookmark("Google", "https://www.google.com", "#00D4FF"),
-        Bookmark("YouTube", "https://m.youtube.com", "#FF4E45"),
-        Bookmark("YouTube Music", "https://music.youtube.com", "#FF5E6C"),
-        Bookmark("Dailymotion", "https://www.dailymotion.com", "#00AAFF"),
-        Bookmark("Wikipedia", "https://en.wikipedia.org", "#8B5CF6"),
-        Bookmark("Internet Archive", "https://archive.org", "#2ED573")
+        Bookmark("Google", "https://www.google.com", "#5B9BFF"),
+        Bookmark("YouTube", "https://m.youtube.com", "#F87171"),
+        Bookmark("YouTube Music", "https://music.youtube.com", "#FB7185"),
+        Bookmark("Dailymotion", "https://www.dailymotion.com", "#60A5FA"),
+        Bookmark("Wikipedia", "https://en.wikipedia.org", "#A1A1AA"),
+        Bookmark("Internet Archive", "https://archive.org", "#34D399")
     )
 }
