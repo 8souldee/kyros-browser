@@ -8,7 +8,7 @@ import org.json.JSONObject
 data class Bookmark(
     val title: String,
     val url: String,
-    val accentHex: String = "#7C5CFF"
+    val accentHex: String = "#00D4FF"
 )
 
 data class SearchEngineOption(
@@ -19,13 +19,12 @@ data class SearchEngineOption(
 
 object SearchEngines {
     val ALL = listOf(
-        SearchEngineOption("brave", "Brave Search", "https://search.brave.com/search?q="),
+        SearchEngineOption("google", "Google", "https://www.google.com/search?q="),
         SearchEngineOption("ddg", "DuckDuckGo", "https://duckduckgo.com/?q="),
-        SearchEngineOption("startpage", "Startpage", "https://www.startpage.com/sp/search?query="),
-        SearchEngineOption("google", "Google", "https://www.google.com/search?q=")
+        SearchEngineOption("startpage", "Startpage", "https://www.startpage.com/sp/search?query=")
     )
 
-    fun byId(id: String?): SearchEngineOption = ALL.find { it.id == id } ?: ALL.first()
+    fun byId(id: String?): SearchEngineOption = ALL.find { it.id == id } ?: ALL[1]
 }
 
 class PreferencesStore(context: Context) {
@@ -49,6 +48,15 @@ class PreferencesStore(context: Context) {
             else -> CookieMode.BLOCK_THIRD_PARTY
         }
         set(value) = prefs.edit().putString("cookie_mode", value.name).apply()
+
+    var audioPreset: AudioPreset
+        get() = when (prefs.getString("audio_preset", AudioPreset.CINEMA.name)) {
+            AudioPreset.MUSIC.name -> AudioPreset.MUSIC
+            AudioPreset.VOICE.name -> AudioPreset.VOICE
+            AudioPreset.OFF.name -> AudioPreset.OFF
+            else -> AudioPreset.CINEMA
+        }
+        set(value) = prefs.edit().putString("audio_preset", value.name).apply()
 
     var httpsUpgradeEnabled: Boolean
         get() = prefs.getBoolean("https_upgrade", true)
@@ -74,8 +82,9 @@ class PreferencesStore(context: Context) {
         get() = prefs.getBoolean("yt_ad_skipper", true)
         set(value) = prefs.edit().putBoolean("yt_ad_skipper", value).apply()
 
+    // Default false so strict bot checks & video players never break on navigator descriptor tampering
     var antiFingerprintEnabled: Boolean
-        get() = prefs.getBoolean("anti_fingerprint", true)
+        get() = prefs.getBoolean("anti_fingerprint", false)
         set(value) = prefs.edit().putBoolean("anti_fingerprint", value).apply()
 
     var blockPopupsEnabled: Boolean
@@ -95,7 +104,7 @@ class PreferencesStore(context: Context) {
         set(value) = prefs.edit().putBoolean("desktop_ua", value).apply()
 
     var searchEngineId: String
-        get() = prefs.getString("search_engine", "brave") ?: "brave"
+        get() = prefs.getString("search_engine", "ddg") ?: "ddg"
         set(value) = prefs.edit().putString("search_engine", value).apply()
 
     var totalBlocked: Long
@@ -140,11 +149,12 @@ class PreferencesStore(context: Context) {
             val list = mutableListOf<Bookmark>()
             for (i in 0 until arr.length()) {
                 val obj = arr.getJSONObject(i)
+                val url = obj.getString("url")
                 list.add(
                     Bookmark(
                         title = obj.getString("title"),
-                        url = obj.getString("url"),
-                        accentHex = obj.optString("accent", "#7C5CFF")
+                        url = url,
+                        accentHex = obj.optString("accent", "#00D4FF")
                     )
                 )
             }
@@ -168,11 +178,11 @@ class PreferencesStore(context: Context) {
     }
 
     private fun defaultBookmarks() = listOf(
-        Bookmark("Brave Search", "https://search.brave.com", "#FB542B"),
+        Bookmark("Google", "https://www.google.com", "#00D4FF"),
         Bookmark("YouTube", "https://m.youtube.com", "#FF4E45"),
-        Bookmark("Wikipedia", "https://en.wikipedia.org", "#6B8CFF"),
+        Bookmark("YouTube Music", "https://music.youtube.com", "#FF5E6C"),
+        Bookmark("Wikipedia", "https://en.wikipedia.org", "#8B5CF6"),
         Bookmark("Internet Archive", "https://archive.org", "#2ED573"),
-        Bookmark("Reddit", "https://old.reddit.com", "#FF7F50"),
-        Bookmark("GitHub", "https://github.com", "#9B7DFF")
+        Bookmark("Reddit", "https://old.reddit.com", "#FF8C42")
     )
 }

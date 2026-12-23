@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Kyros Browser</string>
-    <string name="nightly_badge">SHIELDED</string>
-    <string name="url_hint">Search privately or enter URL…</string>
-    <string name="dashboard_subtitle">100% Free • Hardened Security • Powerful Ad, Tracker &amp; Cookie Blocker</string>
-    <string name="cursor_hint">MENU: Switch Cursor / Toolbar • BACK: Previous page</string>
+    <string name="kyros_badge">LIQUID</string>
+    <string name="url_hint">Search with DuckDuckGo or enter URL…</string>
+    <string name="dashboard_subtitle">Free • Private • Lively Audio • Instant Ad, Tracker &amp; Cookie Shield</string>
+    <string name="cursor_hint">MENU: Cursor / Toolbar • BACK: Previous page • ♪ Sound presets</string>
 </resources>

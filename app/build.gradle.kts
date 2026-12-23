@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val kyrosKeystorePath: String? = System.getenv("KYROS_KEYSTORE_PATH")
+val hasKyrosSigning: Boolean = !kyrosKeystorePath.isNullOrBlank() && file(kyrosKeystorePath).exists()
+
 android {
     namespace = "com.kyros.browser"
     compileSdk = 34
@@ -11,10 +14,21 @@ android {
         applicationId = "com.kyros.browser"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "0.2.3"
+        versionCode = 6
+        versionName = "0.3.0"
 
         vectorDrawables.useSupportLibrary = true
+    }
+
+    signingConfigs {
+        if (hasKyrosSigning) {
+            create("kyros") {
+                storeFile = file(kyrosKeystorePath!!)
+                storePassword = System.getenv("KYROS_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KYROS_KEY_ALIAS")
+                keyPassword = System.getenv("KYROS_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -26,11 +40,15 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Sign release APK only if keystore env vars are supplied; otherwise unsigned release build works cleanly
+            if (hasKyrosSigning) {
+                signingConfig = signingConfigs.getByName("kyros")
+            }
         }
         debug {
-            applicationIdSuffix = ".debug"
             isMinifyEnabled = false
+            if (hasKyrosSigning) {
+                signingConfig = signingConfigs.getByName("kyros")
+            }
         }
     }
 

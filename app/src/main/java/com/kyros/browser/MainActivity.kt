@@ -16,14 +16,18 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.SoundEffectConstants
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -51,6 +55,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var shieldEngine: ShieldEngine
     private lateinit var tabManager: TabManager
     private lateinit var vaultManager: CloudVaultManager
+    private lateinit var audioBooster: AudioBoostController
 
     private lateinit var webViewContainer: FrameLayout
     private lateinit var homeDashboard: ScrollView
@@ -58,6 +63,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cursorOverlay: CursorOverlayView
     private lateinit var urlBar: EditText
     private lateinit var progressBar: ProgressBar
+    private lateinit var btnAudio: TextView
     private lateinit var btnShields: TextView
     private lateinit var btnCursor: TextView
     private lateinit var btnTabs: TextView
@@ -75,6 +81,7 @@ class MainActivity : AppCompatActivity() {
 
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val focusInterpolator = DecelerateInterpolator()
     private var currentPageUrl: String = TabSnapshot.HOME_URL
     private var lastBadgeUpdateMs: Long = 0L
     private var lastBackPressMs: Long = 0L
@@ -105,37 +112,44 @@ class MainActivity : AppCompatActivity() {
         }
         tabManager = TabManager(this)
         vaultManager = CloudVaultManager(this, prefs)
+        audioBooster = AudioBoostController()
         bookmarks = prefs.loadBookmarks()
 
         bindViews()
         setupToolbarListeners()
         setupCursor()
+        applyAudioPreset(prefs.audioPreset, showToast = false)
         renderSpeedDial()
         refreshDashboardStats()
 
-        // Load built-in + cached blocklists off the UI thread, then auto-sync OISD Small (~69K rules)
+        // Load bundled lists immediately (~92K rules offline on launch), then auto-sync OISD Small (~69K)
         ioExecutor.execute {
-            val builtIn = assets.open("shield_domains.txt").use { shieldEngine.loadDomainsFromStream(it) }
+            val curated = assets.open("shield_domains.txt").use { shieldEngine.loadDomainsFromStream(it) }
+            val bundled = try {
+                assets.open("bundled_hosts.txt").use { shieldEngine.loadDomainsFromStream(it) }
+            } catch (_: Exception) { 0 }
             val extraFile = File(filesDir, "custom_shield_domains.txt")
             val extra = if (extraFile.exists()) {
                 extraFile.inputStream().use { shieldEngine.loadDomainsFromStream(it) }
             } else 0
             mainHandler.post {
-                val mode = shieldEngine.shieldLevel.label
+                val total = shieldEngine.domainCount()
                 tvEngineStatus.text =
-                    "Kyros Shields ($mode • ${builtIn + extra} rules) • MENU: Cursor/Toolbar • BACK: Previous"
+                    "Kyros Shields (${shieldEngine.shieldLevel.label} • $total rules ready) • MENU: Cursor/Toolbar"
             }
             if (vaultManager.isBlocklistStale() && prefs.customBlocklistUrl.startsWith("https://", true)) {
                 val sync = vaultManager.downloadBlocklistUpdate(prefs.customBlocklistUrl)
                 if (sync.success && extraFile.exists()) {
                     extraFile.inputStream().use { shieldEngine.loadDomainsFromStream(it) }
-                    val totalRules = shieldEngine.domainCount()
+                    val updatedTotal = shieldEngine.domainCount()
                     mainHandler.post {
                         tvEngineStatus.text =
-                            "Kyros Shields (${shieldEngine.shieldLevel.label} • $totalRules live rules) • MENU: Cursor/Toolbar"
+                            "Kyros Shields (${shieldEngine.shieldLevel.label} • $updatedTotal live rules) • MENU: Cursor/Toolbar"
                     }
                 }
             }
+            // Keep variables referenced cleanly
+            @Suppress("UNUSED_EXPRESSION") (curated + bundled + extra)
         }
 
         val intentUrl = intent?.dataString
@@ -163,6 +177,7 @@ class MainActivity : AppCompatActivity() {
         cursorOverlay = findViewById(R.id.cursorOverlay)
         urlBar = findViewById(R.id.urlBar)
         progressBar = findViewById(R.id.progressBar)
+        btnAudio = findViewById(R.id.btnAudio)
         btnShields = findViewById(R.id.btnShields)
         btnCursor = findViewById(R.id.btnCursor)
         btnTabs = findViewById(R.id.btnTabs)
@@ -175,11 +190,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupToolbarListeners() {
-        findViewById<TextView>(R.id.btnBack).setOnClickListener { navigateBack() }
-        findViewById<TextView>(R.id.btnForward).setOnClickListener {
+        val back = findViewById<TextView>(R.id.btnBack)
+        val fwd = findViewById<TextView>(R.id.btnForward)
+        val home = findViewById<TextView>(R.id.btnHome)
+        val qr = findViewById<TextView>(R.id.btnQr)
+        val vault = findViewById<TextView>(R.id.btnVault)
+        val vaultCard = findViewById<View>(R.id.cardVaultSummary)
+        val settings = findViewById<TextView>(R.id.btnSettings)
+        val addBm = findViewById<TextView>(R.id.btnAddBookmark)
+
+        listOf(back, fwd, home, btnAudio, btnShields, btnCursor, btnTabs, qr, vault, settings, addBm, vaultCard)
+            .forEach { attachGlassFocusMotion(it) }
+
+        back.setOnClickListener { clickFx(it); navigateBack() }
+        fwd.setOnClickListener {
+            clickFx(it)
             if (webView?.canGoForward() == true) webView?.goForward()
         }
-        findViewById<TextView>(R.id.btnHome).setOnClickListener {
+        home.setOnClickListener {
+            clickFx(it)
             tabManager.updateActive(url = TabSnapshot.HOME_URL, title = "New Tab", scrollY = 0)
             showDashboard()
         }
@@ -195,14 +224,61 @@ class MainActivity : AppCompatActivity() {
             } else false
         }
 
-        btnShields.setOnClickListener { showShieldsDialog() }
-        btnCursor.setOnClickListener { toggleCursorMode() }
-        btnTabs.setOnClickListener { showTabsDialog() }
-        findViewById<TextView>(R.id.btnQr).setOnClickListener { showQrBridgeDialog() }
-        findViewById<TextView>(R.id.btnVault).setOnClickListener { showCloudVaultDialog() }
-        findViewById<View>(R.id.cardVaultSummary).setOnClickListener { showCloudVaultDialog() }
-        findViewById<TextView>(R.id.btnSettings).setOnClickListener { showSettingsDialog() }
-        findViewById<TextView>(R.id.btnAddBookmark).setOnClickListener { showAddBookmarkDialog() }
+        btnAudio.setOnClickListener { clickFx(it); showAudioPicker() }
+        btnShields.setOnClickListener { clickFx(it); showShieldsDialog() }
+        btnCursor.setOnClickListener { clickFx(it); toggleCursorMode() }
+        btnTabs.setOnClickListener { clickFx(it); showTabsDialog() }
+        qr.setOnClickListener { clickFx(it); showQrBridgeDialog() }
+        vault.setOnClickListener { clickFx(it); showCloudVaultDialog() }
+        vaultCard.setOnClickListener { clickFx(it); showCloudVaultDialog() }
+        settings.setOnClickListener { clickFx(it); showSettingsDialog() }
+        addBm.setOnClickListener { clickFx(it); showAddBookmarkDialog() }
+    }
+
+    private fun attachGlassFocusMotion(view: View, focusScale: Float = 1.05f) {
+        view.setOnFocusChangeListener { v, hasFocus ->
+            val target = if (hasFocus) focusScale else 1.0f
+            v.animate()
+                .scaleX(target)
+                .scaleY(target)
+                .setDuration(140L)
+                .setInterpolator(focusInterpolator)
+                .start()
+        }
+    }
+
+    private fun clickFx(view: View) {
+        view.playSoundEffect(SoundEffectConstants.CLICK)
+    }
+
+    private fun applyAudioPreset(preset: AudioPreset, showToast: Boolean = true) {
+        prefs.audioPreset = preset
+        val applied = audioBooster.applyPreset(preset)
+        btnAudio.text = preset.badge
+        btnAudio.setTextColor(
+            if (preset == AudioPreset.OFF) getColor(R.color.text_secondary) else getColor(R.color.kyros_cyan)
+        )
+        if (showToast) {
+            val msg = if (applied || preset == AudioPreset.OFF) {
+                "Sound: ${preset.label}"
+            } else {
+                "TV audio HAL limits global EQ (${preset.label} selected)"
+            }
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showAudioPicker() {
+        val presets = AudioPreset.values()
+        val labels = presets.map { it.label }.toTypedArray()
+        AlertDialog.Builder(this, R.style.KyrosDialogTheme)
+            .setTitle("♪ Lively Stream Audio")
+            .setSingleChoiceItems(labels, presets.indexOf(prefs.audioPreset)) { dialog, idx ->
+                applyAudioPreset(presets[idx], showToast = true)
+                dialog.dismiss()
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun setupCursor() {
@@ -233,7 +309,7 @@ class MainActivity : AppCompatActivity() {
             override fun onCursorModeChanged(active: Boolean) {
                 btnCursor.text = if (active) "✛ On" else "✛ Cursor"
                 btnCursor.setTextColor(
-                    if (active) Color.parseColor("#2ED573") else getColor(R.color.text_primary)
+                    if (active) getColor(R.color.kyros_mint) else getColor(R.color.text_primary)
                 )
             }
         }
@@ -259,7 +335,7 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            setBackgroundColor(getColor(R.color.bg_obsidian))
+            setBackgroundColor(getColor(R.color.bg_black))
             isFocusable = true
             isFocusableInTouchMode = true
 
@@ -269,7 +345,6 @@ class MainActivity : AppCompatActivity() {
                 databaseEnabled = false
                 setSupportMultipleWindows(false)
                 javaScriptCanOpenWindowsAutomatically = false
-                // Hardened file & cross-origin access locks
                 allowFileAccess = false
                 allowContentAccess = false
                 allowFileAccessFromFileURLs = false
@@ -351,7 +426,7 @@ class MainActivity : AppCompatActivity() {
             }
             val clean = shieldEngine.sanitizeNavigationUrl(rawUrl)
             if (clean != rawUrl) {
-                view?.loadUrl(clean, privacyHeaders())
+                view?.loadUrl(clean)
                 return true
             }
             return false
@@ -360,7 +435,7 @@ class MainActivity : AppCompatActivity() {
         override fun onReceivedError(
             view: WebView?,
             request: WebResourceRequest?,
-            error: android.webkit.WebResourceError?
+            error: WebResourceError?
         ) {
             if (request?.isForMainFrame != true) return
             val failedUrl = request.url?.toString() ?: currentPageUrl
@@ -370,15 +445,15 @@ class MainActivity : AppCompatActivity() {
             val html = """
                 <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
                 <style>
-                  body{background:#0B0B12;color:#F5F6FA;font-family:sans-serif;padding:42px 24px;text-align:center}
-                  .box{max-width:560px;margin:0 auto;background:#161624;border:1px solid #2E2E4A;border-radius:16px;padding:28px}
-                  h2{color:#FB542B;margin:0 0 8px}p{color:#9CA3B8;line-height:1.5;font-size:15px}
-                  .code{background:#0F0F1A;color:#F5F6FA;padding:10px 14px;border-radius:8px;font-family:monospace;font-size:13px;margin:14px 0}
-                  a{display:inline-block;margin-top:12px;padding:12px 24px;border-radius:10px;background:#7C5CFF;color:#fff;text-decoration:none;font-weight:bold}
+                  body{background:#040407;color:#F8FAFC;font-family:sans-serif;padding:42px 24px;text-align:center}
+                  .box{max-width:560px;margin:0 auto;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.18);border-radius:20px;padding:28px}
+                  h2{color:#FF5E6C;margin:0 0 8px}p{color:#9AA5BA;line-height:1.5;font-size:15px}
+                  .code{background:rgba(0,0,0,0.45);color:#00D4FF;padding:10px 14px;border-radius:10px;font-family:monospace;font-size:13px;margin:14px 0}
+                  a{display:inline-block;margin-top:12px;padding:12px 26px;border-radius:12px;background:linear-gradient(90deg,#00D4FF,#8B5CF6);color:#040407;text-decoration:none;font-weight:bold}
                 </style></head><body><div class="box">
                   <h2>Can't load $host</h2>
                   <div class="code">$reason</div>
-                  <p>Possible causes: ISP/DNS block, site is down or changed domains, no internet, or strict network firewall.<br>Try opening the same link on your phone over the same Wi-Fi to confirm.</p>
+                  <p>Possible causes: ISP/DNS block, site down or changed domain, or strict firewall.<br>Check the same link on your phone over the same Wi-Fi.</p>
                   <a href="$safeRetry">Retry</a>
                 </div></body></html>
             """.trimIndent()
@@ -408,11 +483,12 @@ class MainActivity : AppCompatActivity() {
             progressBar.visibility = View.VISIBLE
             progressBar.progress = 15
             updateShieldBadge()
-            injectPrivacyShims(view)
+            // Wait until DOM commits before injecting shims so verification pages are never disturbed
         }
 
         override fun onPageCommitVisible(view: WebView?, url: String?) {
             super.onPageCommitVisible(view, url)
+            injectPrivacyShims(view)
             injectCosmeticFilter(view)
         }
 
@@ -479,6 +555,7 @@ class MainActivity : AppCompatActivity() {
             fullscreenVideoContainer.addView(view)
             fullscreenVideoContainer.visibility = View.VISIBLE
             findViewById<View>(R.id.toolbar).visibility = View.GONE
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             cursorOverlay.setCursorMode(false)
         }
 
@@ -492,6 +569,7 @@ class MainActivity : AppCompatActivity() {
         fullscreenVideoContainer.removeView(v)
         fullscreenVideoContainer.visibility = View.GONE
         findViewById<View>(R.id.toolbar).visibility = View.VISIBLE
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         customVideoView = null
         customVideoCallback?.onCustomViewHidden()
         customVideoCallback = null
@@ -514,11 +592,6 @@ class MainActivity : AppCompatActivity() {
         view.evaluateJavascript(shieldEngine.buildCosmeticHideScript(), null)
     }
 
-    private fun privacyHeaders(): Map<String, String> = mapOf(
-        "DNT" to "1",
-        "Sec-GPC" to "1"
-    )
-
     private fun openInput(raw: String) {
         val trimmed = raw.trim()
         val url = when {
@@ -540,11 +613,22 @@ class MainActivity : AppCompatActivity() {
         val cleanUrl = shieldEngine.sanitizeNavigationUrl(rawUrl)
         currentPageUrl = cleanUrl
         tabManager.updateActive(url = cleanUrl, title = cleanUrl, scrollY = 0)
-        homeDashboard.visibility = View.GONE
+        homeDashboard.animate().alpha(0f).setDuration(140L).withEndAction {
+            homeDashboard.visibility = View.GONE
+            homeDashboard.alpha = 1f
+        }.start()
+        webViewContainer.alpha = 0f
         webViewContainer.visibility = View.VISIBLE
+        webViewContainer.animate().alpha(1f).setDuration(180L).start()
         urlBar.setText(cleanUrl)
         val wv = ensureWebView()
-        wv.loadUrl(cleanUrl, privacyHeaders())
+        wv.resumeTimers()
+        wv.loadUrl(cleanUrl)
+        if (ShieldEngine.isYouTubeUrl(cleanUrl)) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else if (customVideoView == null) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
         updateTabsBadge()
         updateShieldBadge()
         if (prefs.cursorEnabledByDefault) {
@@ -568,11 +652,14 @@ class MainActivity : AppCompatActivity() {
             it.stopLoading()
             it.loadUrl("about:blank")
         }
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         currentPageUrl = TabSnapshot.HOME_URL
         shieldEngine.resetPageCounter()
         urlBar.setText("")
         webViewContainer.visibility = View.GONE
+        homeDashboard.alpha = 0f
         homeDashboard.visibility = View.VISIBLE
+        homeDashboard.animate().alpha(1f).setDuration(180L).start()
         cursorOverlay.setCursorMode(false)
         renderSpeedDial()
         refreshDashboardStats()
@@ -594,7 +681,7 @@ class MainActivity : AppCompatActivity() {
         val tag = if (shieldEngine.shieldLevel == ShieldLevel.AGGRESSIVE) "⚡" else "🛡"
         btnShields.text = if (pageUp) "$tag $count" else "🛡 OFF"
         btnShields.setTextColor(
-            if (pageUp) getColor(R.color.nightly_orange) else getColor(R.color.text_secondary)
+            if (pageUp) getColor(R.color.kyros_coral) else getColor(R.color.text_secondary)
         )
     }
 
@@ -620,14 +707,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderSpeedDial() {
         speedDialGrid.removeAllViews()
-        val margin = dp(8)
+        val margin = dp(9)
         bookmarks.forEachIndexed { idx, bm ->
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = getDrawable(R.drawable.bg_tv_card)
+                background = getDrawable(R.drawable.bg_glass_card)
                 isFocusable = true
                 isClickable = true
-                setPadding(dp(18), dp(16), dp(18), dp(16))
+                setPadding(dp(20), dp(18), dp(20), dp(18))
                 val params = GridLayout.LayoutParams().apply {
                     width = 0
                     height = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -635,12 +722,16 @@ class MainActivity : AppCompatActivity() {
                     setMargins(margin, margin, margin, margin)
                 }
                 layoutParams = params
-                setOnClickListener { openUrlInActiveTab(bm.url) }
+                setOnClickListener {
+                    clickFx(it)
+                    openUrlInActiveTab(bm.url)
+                }
                 setOnLongClickListener {
                     confirmRemoveBookmark(idx)
                     true
                 }
             }
+            attachGlassFocusMotion(card, 1.04f)
 
             val topRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -694,7 +785,7 @@ class MainActivity : AppCompatActivity() {
             text = "Page blocked: ${shieldEngine.currentPageBlocked.get()} • " +
                 "Total: ${shieldEngine.totalBlocked.get()} (${shieldEngine.estimatedDataSavedLabel()} saved)\n" +
                 "Rules loaded: ${shieldEngine.domainCount()} • Cookies: ${shieldEngine.cookieMode.label}"
-            setTextColor(getColor(R.color.nightly_orange))
+            setTextColor(getColor(R.color.kyros_cyan))
             textSize = 13f
             setTypeface(typeface, Typeface.BOLD)
         }
@@ -706,8 +797,16 @@ class MainActivity : AppCompatActivity() {
                 isChecked = shieldEngine.isSiteShieldsUp(siteHost)
                 setTextColor(getColor(R.color.text_primary))
                 setOnCheckedChangeListener { _, _ ->
-                    shieldEngine.toggleSiteShields(siteHost)
+                    val nowUp = shieldEngine.toggleSiteShields(siteHost)
                     prefs.allowlistedHosts = shieldEngine.getAllowlistedHosts()
+                    // When user temporarily disables shields on a site, allow its cookies cleanly
+                    webView?.let { wv ->
+                        if (!nowUp) {
+                            CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
+                        } else {
+                            applyCookiePolicy(wv)
+                        }
+                    }
                     updateShieldBadge()
                 }
             })
@@ -1025,12 +1124,13 @@ class MainActivity : AppCompatActivity() {
         val currentEngine = SearchEngines.byId(prefs.searchEngineId)
         val options = arrayOf(
             "Search Engine: ${currentEngine.label}",
+            "Lively Sound Preset: ${prefs.audioPreset.label}",
             "Cookie Mode: ${shieldEngine.cookieMode.label}",
             "Bookmark Current Page",
             "User-Agent: ${if (prefs.desktopUserAgent) "Desktop" else "TV/Mobile"}",
             "Default Cursor on Load: ${if (prefs.cursorEnabledByDefault) "ON" else "OFF"}",
             "Clear History, Cookies & Cache on Exit: ${if (prefs.clearOnExit) "ON" else "OFF"}",
-            "Update Remote Ad Blocklist (OISD Small, HTTPS)",
+            "Update Live Blocklist (OISD Small, HTTPS)",
             "Clear Cookies, Cache & Storage Now"
         )
 
@@ -1039,15 +1139,16 @@ class MainActivity : AppCompatActivity() {
             .setItems(options) { _, which ->
                 when (which) {
                     0 -> showSearchEnginePicker()
-                    1 -> showCookieModePicker()
-                    2 -> bookmarkCurrentPage()
-                    3 -> {
+                    1 -> showAudioPicker()
+                    2 -> showCookieModePicker()
+                    3 -> bookmarkCurrentPage()
+                    4 -> {
                         prefs.desktopUserAgent = !prefs.desktopUserAgent
                         webView?.settings?.userAgentString =
                             if (prefs.desktopUserAgent) DESKTOP_UA else cleanMobileUa.ifEmpty { MOBILE_UA }
                         Toast.makeText(this, "User-Agent updated. Reload page.", Toast.LENGTH_SHORT).show()
                     }
-                    4 -> {
+                    5 -> {
                         prefs.cursorEnabledByDefault = !prefs.cursorEnabledByDefault
                         Toast.makeText(
                             this,
@@ -1055,7 +1156,7 @@ class MainActivity : AppCompatActivity() {
                             Toast.LENGTH_SHORT
                         ).show()
                     }
-                    5 -> {
+                    6 -> {
                         prefs.clearOnExit = !prefs.clearOnExit
                         Toast.makeText(
                             this,
@@ -1063,8 +1164,8 @@ class MainActivity : AppCompatActivity() {
                             Toast.LENGTH_SHORT
                         ).show()
                     }
-                    6 -> updateRemoteBlocklist()
-                    7 -> {
+                    7 -> updateRemoteBlocklist()
+                    8 -> {
                         webView?.clearCache(true)
                         CookieManager.getInstance().removeAllCookies(null)
                         cacheDir.deleteRecursively()
@@ -1095,7 +1196,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val title = tabManager.activeTab.title.take(24)
-        bookmarks.add(Bookmark(title, currentPageUrl, "#7C5CFF"))
+        bookmarks.add(Bookmark(title, currentPageUrl, "#00D4FF"))
         prefs.saveBookmarks(bookmarks)
         renderSpeedDial()
         Toast.makeText(this, "Added to Speed Dial!", Toast.LENGTH_SHORT).show()
@@ -1129,7 +1230,7 @@ class MainActivity : AppCompatActivity() {
                     val finalUrl = if (raw.startsWith("https://", true) || raw.startsWith("http://", true)) {
                         raw
                     } else "https://$raw"
-                    bookmarks.add(Bookmark(name, finalUrl, "#FB542B"))
+                    bookmarks.add(Bookmark(name, finalUrl, "#8B5CF6"))
                     prefs.saveBookmarks(bookmarks)
                     renderSpeedDial()
                 }
@@ -1205,9 +1306,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        webView?.resumeTimers()
+        webView?.onResume()
+    }
+
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
             webView?.clearCache(false)
         }
         if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND &&
@@ -1228,6 +1335,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         phoneBridge?.stop()
+        audioBooster.release()
         persistStats()
         if (prefs.clearOnExit) {
             webView?.clearCache(true)
@@ -1249,7 +1357,7 @@ class MainActivity : AppCompatActivity() {
     private fun parseColorSafe(hex: String): Int = try {
         Color.parseColor(hex)
     } catch (_: Exception) {
-        Color.parseColor("#7C5CFF")
+        Color.parseColor("#8B5CF6")
     }
 
     companion object {

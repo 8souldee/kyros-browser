@@ -191,7 +191,18 @@ class ShieldEngineTest {
         val ytSkip = engine.buildYouTubeAdSkipScript()
         assertTrue(ytSkip.contains("adPlacements"))
         assertTrue(ytSkip.contains("/youtubei/v1/player"))
-        assertTrue(ytSkip.contains("ytp-skip-ad-button"))
-        assertTrue(ytSkip.contains("video.currentTime=video.duration"))
+        assertTrue(ytSkip.contains("cleanHeaders.delete('content-length')"))
+        assertTrue(ytSkip.contains("cleanHeaders.delete('content-encoding')"))
+        assertTrue(ytSkip.contains("offsetParent!==null"))
+        assertTrue(ytSkip.contains("playbackRate=16"))
+    }
+
+    @Test
+    fun bundledHostsContainsTensOfThousandsOfRules() {
+        val hostsFile = File("src/main/assets/bundled_hosts.txt")
+        assertTrue("Expected bundled_hosts.txt", hostsFile.exists())
+        val engine = ShieldEngine()
+        val count = hostsFile.inputStream().use { engine.loadDomainsFromStream(it) }
+        assertTrue("Expected >= 50,000 bundled hosts, got $count", count >= 50_000)
     }
 }

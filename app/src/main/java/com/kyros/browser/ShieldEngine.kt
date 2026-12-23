@@ -362,7 +362,7 @@ class ShieldEngine(
 
         return """
             (function(){
-              if (location.pathname.indexOf('/cdn-cgi/') === 0 || document.querySelector('#challenge-form,#cf-wrapper,.cf-turnstile')) return;
+              if (location.pathname.indexOf('/cdn-cgi/') === 0 || document.querySelector('#challenge-form,#challenge-running,#cf-wrapper,#cf-please-wait,.cf-turnstile') || /just a moment|checking your browser/i.test(document.title||'')) return;
               if (document.getElementById('kyros-cosmetic')) return;
               var s = document.createElement('style');
               s.id = 'kyros-cosmetic';
@@ -374,7 +374,7 @@ class ShieldEngine(
 
     /**
      * Hardened privacy, anti-popunder, invisible-overlay killer & optional anti-fingerprinting shim.
-     * Skips injecting on Cloudflare verification pages so legitimate human checks work cleanly.
+     * Skips injecting on verification pages so legitimate human checks work cleanly.
      */
     fun buildPrivacyShimScript(
         blockPopups: Boolean = blockPopupsEnabled,
@@ -382,11 +382,10 @@ class ShieldEngine(
         antiFingerprint: Boolean = antiFingerprintEnabled
     ): String {
         val sb = StringBuilder("(function(){")
-        sb.append("if(location.pathname.indexOf('/cdn-cgi/')===0||document.querySelector('#challenge-form,#cf-wrapper,.cf-turnstile'))return;")
+        sb.append("if(location.pathname.indexOf('/cdn-cgi/')===0||document.querySelector('#challenge-form,#challenge-running,#cf-wrapper,#cf-please-wait,.cf-turnstile')||/just a moment|checking your browser/i.test(document.title||''))return;")
         sb.append("if(window.__kyrosShim)return;window.__kyrosShim=1;")
         sb.append("try{Object.defineProperty(navigator,'globalPrivacyControl',{get:function(){return true;},configurable:true});}catch(e){}")
         sb.append("try{Object.defineProperty(navigator,'doNotTrack',{get:function(){return '1';},configurable:true});}catch(e){}")
-        sb.append("try{if(navigator.sendBeacon){navigator.sendBeacon=function(){return true;};}}catch(e){}")
 
         if (blockPopups) {
             sb.append("try{window.open=function(){return null;};}catch(e){}")
@@ -407,10 +406,12 @@ class ShieldEngine(
     }
 
     /**
-     * Client-side YouTube & YouTube Music ad cleaner:
-     *  1. Strips adPlacements / playerAds / adSlots from initial & fetched player JSON.
-     *  2. Mutes, fast-forwards to end, and auto-clicks skip buttons on any active ad break
-     *     (so even 2-minute unskippable YT Music ads finish in under a second).
+     * Stability-first YouTube & YouTube Music ad cleaner:
+     *  1. Strips ad metadata from ytInitialPlayerResponse and /youtubei/v1/player JSON
+     *     while cleanly resetting content-type/content-length/content-encoding headers
+     *     so playback NEVER freezes or stops mid-song!
+     *  2. Fast-forwards & mutes ONLY when #movie_player genuinely has .ad-showing or
+     *     .ad-interrupting (never skips real music/videos), and clicks visible skip buttons.
      */
     fun buildYouTubeAdSkipScript(): String = """
         (function(){
@@ -418,7 +419,9 @@ class ShieldEngine(
           var AD_KEYS=['adPlacements','playerAds','adSlots','adBreakHeartbeatParams'];
           function stripAds(obj){
             if(!obj||typeof obj!=='object')return obj;
-            for(var i=0;i<AD_KEYS.length;i++){if(AD_KEYS[i] in obj){try{delete obj[AD_KEYS[i]];}catch(e){obj[AD_KEYS[i]]=undefined;}}}
+            for(var i=0;i<AD_KEYS.length;i++){
+              if(AD_KEYS[i] in obj){try{delete obj[AD_KEYS[i]];}catch(e){obj[AD_KEYS[i]]=undefined;}}
+            }
             return obj;
           }
           try{if(window.ytInitialPlayerResponse)stripAds(window.ytInitialPlayerResponse);}catch(e){}
@@ -429,9 +432,15 @@ class ShieldEngine(
                 var u=(typeof input==='string')?input:(input&&input.url?input.url:'');
                 if(u.indexOf('/youtubei/v1/player')!==-1){
                   return origFetch.apply(this,arguments).then(function(res){
+                    if(!res.ok)return res;
                     return res.clone().json().then(function(data){
                       stripAds(data);
-                      return new Response(JSON.stringify(data),{status:res.status,statusText:res.statusText,headers:res.headers});
+                      var cleanHeaders=new Headers(res.headers);
+                      cleanHeaders.delete('content-length');
+                      cleanHeaders.delete('content-encoding');
+                      cleanHeaders.delete('transfer-encoding');
+                      cleanHeaders.set('content-type','application/json; charset=utf-8');
+                      return new Response(JSON.stringify(data),{status:res.status,statusText:res.statusText,headers:cleanHeaders});
                     }).catch(function(){return res;});
                   });
                 }
@@ -440,24 +449,34 @@ class ShieldEngine(
             }
           }catch(e){}
           var wasMutedByUs=false;
+          var savedRate=1;
           setInterval(function(){
             try{
-              var skip=document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-ad-overlay-close-button');
-              if(skip){skip.click();}
+              var btns=document.querySelectorAll('.ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-ad-overlay-close-button');
+              for(var i=0;i<btns.length;i++){
+                if(btns[i]&&btns[i].offsetParent!==null){btns[i].click();}
+              }
               var player=document.querySelector('#movie_player,.html5-video-player');
               var video=document.querySelector('video');
-              var adPlaying=(player&&(player.classList.contains('ad-showing')||player.classList.contains('ad-interrupting')))||!!document.querySelector('.ytp-ad-player-overlay-instream-info');
-              if(video&&adPlaying){
-                if(!video.muted){video.muted=true;wasMutedByUs=true;}
-                if(isFinite(video.duration)&&video.duration>0){video.currentTime=video.duration;}
-                else{video.playbackRate=16;}
+              var adActive=!!(player&&(player.classList.contains('ad-showing')||player.classList.contains('ad-interrupting')));
+              if(video&&adActive){
+                if(!wasMutedByUs){
+                  savedRate=(video.playbackRate&&video.playbackRate<4)?video.playbackRate:1;
+                  if(!video.muted){video.muted=true;wasMutedByUs=true;}
+                }
+                if(video.playbackRate!==16){video.playbackRate=16;}
+                if(isFinite(video.duration)&&video.duration>1&&video.duration<=240&&video.currentTime<video.duration-0.4){
+                  video.currentTime=Math.max(video.currentTime,video.duration-0.3);
+                }
               }else if(video&&wasMutedByUs){
                 video.muted=false;
-                video.playbackRate=1;
+                video.playbackRate=savedRate||1;
                 wasMutedByUs=false;
+              }else if(video&&video.playbackRate>=15){
+                video.playbackRate=1;
               }
             }catch(e){}
-          },400);
+          },500);
         })();
     """.trimIndent()
 

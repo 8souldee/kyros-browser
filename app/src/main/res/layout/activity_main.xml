@@ -3,29 +3,29 @@
     android:id="@+id/rootContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg_obsidian">
+    android:background="@drawable/bg_ambient_black">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <!-- Top TV Toolbar -->
+        <!-- Floating Liquid Glass Toolbar -->
         <LinearLayout
             android:id="@+id/toolbar"
             android:layout_width="match_parent"
             android:layout_height="56dp"
-            android:background="@color/bg_surface"
+            android:background="@color/bg_glass_deep"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="14dp"
-            android:paddingEnd="14dp">
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp">
 
             <TextView
                 android:id="@+id/btnBack"
                 android:layout_width="40dp"
                 android:layout_height="38dp"
-                android:background="@drawable/bg_tv_button"
+                android:background="@drawable/bg_glass_button"
                 android:focusable="true"
                 android:gravity="center"
                 android:text="‹"
@@ -38,7 +38,7 @@
                 android:layout_width="40dp"
                 android:layout_height="38dp"
                 android:layout_marginStart="6dp"
-                android:background="@drawable/bg_tv_button"
+                android:background="@drawable/bg_glass_button"
                 android:focusable="true"
                 android:gravity="center"
                 android:text="›"
@@ -51,7 +51,7 @@
                 android:layout_width="40dp"
                 android:layout_height="38dp"
                 android:layout_marginStart="6dp"
-                android:background="@drawable/bg_tv_button"
+                android:background="@drawable/bg_glass_button"
                 android:focusable="true"
                 android:gravity="center"
                 android:text="⌂"
@@ -65,32 +65,47 @@
                 android:layout_marginStart="10dp"
                 android:layout_marginEnd="10dp"
                 android:layout_weight="1"
-                android:background="@drawable/bg_url_bar"
+                android:background="@drawable/bg_glass_url"
                 android:focusable="true"
                 android:hint="@string/url_hint"
                 android:imeOptions="actionGo"
                 android:inputType="textUri"
                 android:maxLines="1"
-                android:paddingStart="14dp"
-                android:paddingEnd="14dp"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
                 android:singleLine="true"
                 android:textColor="@color/text_primary"
                 android:textColorHint="@color/text_secondary"
                 android:textSize="14sp" />
 
             <TextView
+                android:id="@+id/btnAudio"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:background="@drawable/bg_glass_button"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:text="♪ Cinema"
+                android:textColor="@color/kyros_cyan"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
                 android:id="@+id/btnShields"
                 android:layout_width="wrap_content"
                 android:layout_height="38dp"
-                android:background="@drawable/bg_tv_button"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_glass_button"
                 android:focusable="true"
                 android:gravity="center"
-                android:minWidth="62dp"
+                android:minWidth="60dp"
                 android:paddingStart="10dp"
                 android:paddingEnd="10dp"
                 android:text="🛡 0"
-                android:textColor="@color/nightly_orange"
-                android:textSize="13sp"
+                android:textColor="@color/kyros_coral"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -98,7 +113,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="38dp"
                 android:layout_marginStart="6dp"
-                android:background="@drawable/bg_tv_button"
+                android:background="@drawable/bg_glass_button"
                 android:focusable="true"
                 android:gravity="center"
                 android:paddingStart="10dp"
@@ -113,10 +128,10 @@
                 android:layout_width="wrap_content"
                 android:layout_height="38dp"
                 android:layout_marginStart="6dp"
-                android:background="@drawable/bg_tv_button"
+                android:background="@drawable/bg_glass_button"
                 android:focusable="true"
                 android:gravity="center"
-                android:minWidth="46dp"
+                android:minWidth="44dp"
                 android:paddingStart="10dp"
                 android:paddingEnd="10dp"
                 android:text="[1]"
@@ -129,13 +144,13 @@
                 android:layout_width="wrap_content"
                 android:layout_height="38dp"
                 android:layout_marginStart="6dp"
-                android:background="@drawable/bg_tv_button"
+                android:background="@drawable/bg_glass_button"
                 android:focusable="true"
                 android:gravity="center"
                 android:paddingStart="10dp"
                 android:paddingEnd="10dp"
                 android:text="QR"
-                android:textColor="@color/nightly_violet"
+                android:textColor="@color/kyros_violet"
                 android:textSize="12sp"
                 android:textStyle="bold" />
 
@@ -144,13 +159,13 @@
                 android:layout_width="wrap_content"
                 android:layout_height="38dp"
                 android:layout_marginStart="6dp"
-                android:background="@drawable/bg_tv_button"
+                android:background="@drawable/bg_glass_button"
                 android:focusable="true"
                 android:gravity="center"
                 android:paddingStart="10dp"
                 android:paddingEnd="10dp"
                 android:text="☁"
-                android:textColor="@color/nightly_green"
+                android:textColor="@color/kyros_mint"
                 android:textSize="15sp" />
 
             <TextView
@@ -158,7 +173,7 @@
                 android:layout_width="40dp"
                 android:layout_height="38dp"
                 android:layout_marginStart="6dp"
-                android:background="@drawable/bg_tv_button"
+                android:background="@drawable/bg_glass_button"
                 android:focusable="true"
                 android:gravity="center"
                 android:text="⚙"
@@ -166,35 +181,39 @@
                 android:textSize="15sp" />
         </LinearLayout>
 
-        <!-- Thin Nightly Loading Bar -->
+        <!-- Liquid Glass Progress Bar -->
         <ProgressBar
             android:id="@+id/progressBar"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
             android:layout_height="3dp"
             android:max="100"
-            android:progressDrawable="@drawable/bg_badge_nightly"
+            android:progressDrawable="@drawable/bg_badge_kyros"
             android:visibility="gone" />
 
-        <!-- Main Content Area: WebView OR Brave Nightly Home Dashboard -->
+        <!-- Subtle Hairline Glass Divider -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/glass_stroke" />
+
+        <!-- Main Content Area: WebView OR Liquid Glass Home Dashboard -->
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1">
 
-            <!-- WebView Container (1 live WebView max for 1 GB RAM TVs) -->
             <FrameLayout
                 android:id="@+id/webViewContainer"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:visibility="gone" />
 
-            <!-- Brave Nightly-inspired New Tab Dashboard -->
             <ScrollView
                 android:id="@+id/homeDashboard"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:background="@color/bg_obsidian"
+                android:background="@android:color/transparent"
                 android:fillViewport="true">
 
                 <LinearLayout
@@ -203,7 +222,7 @@
                     android:gravity="center_horizontal"
                     android:orientation="vertical"
                     android:paddingStart="48dp"
-                    android:paddingTop="28dp"
+                    android:paddingTop="30dp"
                     android:paddingEnd="48dp"
                     android:paddingBottom="28dp">
 
@@ -215,31 +234,32 @@
                         android:orientation="horizontal">
 
                         <ImageView
-                            android:layout_width="42dp"
-                            android:layout_height="42dp"
+                            android:layout_width="44dp"
+                            android:layout_height="44dp"
                             android:contentDescription="@string/app_name"
                             android:src="@drawable/ic_shield_logo" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="12dp"
+                            android:layout_marginStart="14dp"
+                            android:letterSpacing="0.02"
                             android:text="Kyros Browser"
                             android:textColor="@color/text_primary"
-                            android:textSize="30sp"
+                            android:textSize="32sp"
                             android:textStyle="bold" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="10dp"
-                            android:background="@drawable/bg_badge_nightly"
+                            android:layout_marginStart="12dp"
+                            android:background="@drawable/bg_badge_kyros"
                             android:paddingStart="10dp"
                             android:paddingTop="3dp"
                             android:paddingEnd="10dp"
                             android:paddingBottom="3dp"
-                            android:text="@string/nightly_badge"
-                            android:textColor="#FFFFFF"
+                            android:text="@string/kyros_badge"
+                            android:textColor="#040407"
                             android:textSize="11sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -253,7 +273,7 @@
                         android:textColor="@color/text_secondary"
                         android:textSize="13sp" />
 
-                    <!-- Brave-style Shields Stats Row -->
+                    <!-- Liquid Glass Stats Strip -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -266,16 +286,16 @@
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="8dp"
                             android:layout_weight="1"
-                            android:background="@drawable/bg_tv_card"
+                            android:background="@drawable/bg_glass_card"
                             android:orientation="vertical"
-                            android:padding="16dp">
+                            android:padding="18dp">
 
                             <TextView
                                 android:id="@+id/tvStatBlocked"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="0"
-                                android:textColor="@color/nightly_orange"
+                                android:textColor="@color/kyros_coral"
                                 android:textSize="28sp"
                                 android:textStyle="bold" />
 
@@ -293,16 +313,16 @@
                             android:layout_marginStart="8dp"
                             android:layout_marginEnd="8dp"
                             android:layout_weight="1"
-                            android:background="@drawable/bg_tv_card"
+                            android:background="@drawable/bg_glass_card"
                             android:orientation="vertical"
-                            android:padding="16dp">
+                            android:padding="18dp">
 
                             <TextView
                                 android:id="@+id/tvStatBandwidth"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="0 KB"
-                                android:textColor="@color/nightly_violet"
+                                android:textColor="@color/kyros_cyan"
                                 android:textSize="28sp"
                                 android:textStyle="bold" />
 
@@ -320,16 +340,16 @@
                             android:layout_marginStart="8dp"
                             android:layout_marginEnd="8dp"
                             android:layout_weight="1"
-                            android:background="@drawable/bg_tv_card"
+                            android:background="@drawable/bg_glass_card"
                             android:orientation="vertical"
-                            android:padding="16dp">
+                            android:padding="18dp">
 
                             <TextView
                                 android:id="@+id/tvStatTime"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="0s"
-                                android:textColor="@color/nightly_green"
+                                android:textColor="@color/kyros_mint"
                                 android:textSize="28sp"
                                 android:textStyle="bold" />
 
@@ -347,10 +367,10 @@
                             android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
                             android:layout_weight="1"
-                            android:background="@drawable/bg_tv_card"
+                            android:background="@drawable/bg_glass_card"
                             android:focusable="true"
                             android:orientation="vertical"
-                            android:padding="16dp">
+                            android:padding="18dp">
 
                             <TextView
                                 android:id="@+id/tvStatVault"
@@ -371,7 +391,7 @@
                         </LinearLayout>
                     </LinearLayout>
 
-                    <!-- Speed Dial Section Header -->
+                    <!-- Speed Dial Header -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -383,6 +403,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
+                            android:letterSpacing="0.08"
                             android:text="SPEED DIAL"
                             android:textColor="@color/text_secondary"
                             android:textSize="12sp"
@@ -392,17 +413,17 @@
                             android:id="@+id/btnAddBookmark"
                             android:layout_width="wrap_content"
                             android:layout_height="34dp"
-                            android:background="@drawable/bg_tv_button"
+                            android:background="@drawable/bg_glass_button"
                             android:focusable="true"
                             android:gravity="center"
-                            android:paddingStart="12dp"
-                            android:paddingEnd="12dp"
+                            android:paddingStart="14dp"
+                            android:paddingEnd="14dp"
                             android:text="+ Add Site"
                             android:textColor="@color/text_primary"
                             android:textSize="12sp" />
                     </LinearLayout>
 
-                    <!-- Dynamic 3-column TV Speed Dial Grid -->
+                    <!-- 3-Column Glass Speed Dial Grid -->
                     <GridLayout
                         android:id="@+id/speedDialGrid"
                         android:layout_width="match_parent"
@@ -411,12 +432,11 @@
                         android:columnCount="3"
                         android:useDefaultMargins="false" />
 
-                    <!-- Remote Control Hint Footer -->
                     <TextView
                         android:id="@+id/tvEngineStatus"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="24dp"
+                        android:layout_marginTop="22dp"
                         android:text="@string/cursor_hint"
                         android:textColor="@color/text_secondary"
                         android:textSize="12sp" />

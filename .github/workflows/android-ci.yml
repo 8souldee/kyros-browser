@@ -30,28 +30,42 @@ jobs:
         with:
           gradle-version: '8.8'
 
-      - name: Run unit & security tests, lint, debug & release APKs
+      - name: Decode persistent Kyros signing keystore
+        if: env.KYROS_KEYSTORE_BASE64 != ''
+        env:
+          KYROS_KEYSTORE_BASE64: ${{ secrets.KYROS_KEYSTORE_BASE64 }}
+        run: |
+          echo "$KYROS_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/kyros-release.jks"
+          echo "KYROS_KEYSTORE_PATH=$RUNNER_TEMP/kyros-release.jks" >> "$GITHUB_ENV"
+
+      - name: Run unit & security tests, lint, and build APKs
+        env:
+          KYROS_KEYSTORE_PASSWORD: ${{ secrets.KYROS_KEYSTORE_PASSWORD }}
+          KYROS_KEY_ALIAS: ${{ secrets.KYROS_KEY_ALIAS }}
+          KYROS_KEY_PASSWORD: ${{ secrets.KYROS_KEY_PASSWORD }}
         run: gradle testDebugUnitTest lintDebug assembleDebug assembleRelease --no-daemon
+
+      - name: Remove temporary keystore file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/kyros-release.jks"
 
       - name: Prepare versioned APK filenames
         run: |
           VER="${GITHUB_REF_NAME:-main}"
           mkdir -p dist
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp app/build/outputs/apk/release/app-release.apk "dist/kyros-browser-${VER}.apk"
+          else
+            cp app/build/outputs/apk/release/app-release-unsigned.apk "dist/kyros-browser-${VER}-release-unsigned.apk"
+          fi
           cp app/build/outputs/apk/debug/app-debug.apk "dist/kyros-browser-${VER}-debug.apk"
-          cp app/build/outputs/apk/release/app-release-unsigned.apk "dist/kyros-browser-${VER}-release-unsigned.apk"
           ls -lh dist/
 
-      - name: Upload Debug APK artifact
+      - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: kyros-browser-debug-apk
-          path: dist/*-debug.apk
-
-      - name: Upload Release APK artifact (unsigned)
-        uses: actions/upload-artifact@v4
-        with:
-          name: kyros-browser-release-apk
-          path: dist/*-release-unsigned.apk
+          name: kyros-browser-apk
+          path: dist/*.apk
 
       - name: Publish GitHub Release APKs
         if: startsWith(github.ref, 'refs/tags/v')
@@ -61,17 +75,18 @@ jobs:
           generate_release_notes: true
           make_latest: true
           body: |
-            Free, open-source (MIT), hardened, Brave-inspired Android TV browser for budget 2021 Android 11 TVs (1 GB RAM / 8 GB storage).
+            Free, open-source (MIT), liquid glassmorphism Android TV browser engineered for smooth performance on 1 GB RAM / 8 GB storage Android 11 TVs.
 
             ### Which APK to install?
-            - **`kyros-browser-${{ github.ref_name }}-debug.apk` (recommended)** — pre-signed and ready to install directly on your Android TV or phone.
-            - **`kyros-browser-${{ github.ref_name }}-release-unsigned.apk`** — R8-shrunk unsigned build for developers signing with their own keystore.
+            - **`kyros-browser-${{ github.ref_name }}.apk` (recommended)** — signed with the permanent Kyros release key, R8-optimized, fast, hardened, and **upgrades cleanly over future releases without ever uninstalling**.
+            - **`kyros-browser-${{ github.ref_name }}-debug.apk`** — optional debug build.
+
+            *(If upgrading from an older v0.2.x build signed with a temporary runner key, uninstall that old one once — every v0.3.0+ release will upgrade seamlessly in-place forever!)*
 
             ### Install on Android TV via ADB
             ```bash
             adb connect <TV_IP>:5555
-            adb install -r kyros-browser-${{ github.ref_name }}-debug.apk
+            adb install -r kyros-browser-${{ github.ref_name }}.apk
             ```
           files: |
-            dist/*-debug.apk
-            dist/*-release-unsigned.apk
+            dist/*.apk
