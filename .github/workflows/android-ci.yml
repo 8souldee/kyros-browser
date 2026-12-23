@@ -3,8 +3,13 @@ name: Kyros Browser CI
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-and-test:
@@ -28,14 +33,45 @@ jobs:
       - name: Run unit & security tests, lint, debug & release APKs
         run: gradle testDebugUnitTest lintDebug assembleDebug assembleRelease --no-daemon
 
-      - name: Upload Debug APK
+      - name: Prepare versioned APK filenames
+        run: |
+          VER="${GITHUB_REF_NAME:-main}"
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/kyros-browser-${VER}-debug.apk"
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "dist/kyros-browser-${VER}-release-unsigned.apk"
+          ls -lh dist/
+
+      - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: kyros-browser-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: dist/*-debug.apk
 
-      - name: Upload Release APK (unsigned)
+      - name: Upload Release APK artifact (unsigned)
         uses: actions/upload-artifact@v4
         with:
           name: kyros-browser-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: dist/*-release-unsigned.apk
+
+      - name: Publish GitHub Release APKs
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Kyros Browser ${{ github.ref_name }}
+          generate_release_notes: true
+          make_latest: true
+          body: |
+            Free, open-source (MIT), hardened, Brave-inspired Android TV browser for budget 2021 Android 11 TVs (1 GB RAM / 8 GB storage).
+
+            ### Which APK to install?
+            - **`kyros-browser-${{ github.ref_name }}-debug.apk` (recommended)** — pre-signed and ready to install directly on your Android TV or phone.
+            - **`kyros-browser-${{ github.ref_name }}-release-unsigned.apk`** — R8-shrunk unsigned build for developers signing with their own keystore.
+
+            ### Install on Android TV via ADB
+            ```bash
+            adb connect <TV_IP>:5555
+            adb install -r kyros-browser-${{ github.ref_name }}-debug.apk
+            ```
+          files: |
+            dist/*-debug.apk
+            dist/*-release-unsigned.apk
