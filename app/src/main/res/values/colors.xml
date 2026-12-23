@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_obsidian">#0B0B12</color>
+    <color name="bg_surface">#161624</color>
+    <color name="bg_elevated">#1E1E30</color>
+    <color name="bg_stroke">#2E2E4A</color>
+    <color name="nightly_violet">#7C5CFF</color>
+    <color name="nightly_orange">#FB542B</color>
+    <color name="nightly_green">#2ED573</color>
+    <color name="text_primary">#F5F6FA</color>
+    <color name="text_secondary">#9CA3B8</color>
+    <color name="danger">#FF4E45</color>
+</resources>
