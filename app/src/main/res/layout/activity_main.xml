@@ -278,20 +278,10 @@
                             android:orientation="horizontal">
 
                             <ImageView
-                                android:layout_width="32dp"
-                                android:layout_height="32dp"
+                                android:layout_width="36dp"
+                                android:layout_height="36dp"
                                 android:contentDescription="Kyros emblem"
                                 android:src="@drawable/kyros_mark" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="12dp"
-                                android:fontFamily="@font/plus_jakarta_semibold"
-                                android:letterSpacing="0.22"
-                                android:text="@string/wordmark"
-                                android:textColor="@color/text_primary"
-                                android:textSize="14sp" />
                         </LinearLayout>
 
                         <LinearLayout
