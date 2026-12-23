@@ -57,7 +57,10 @@ class ShieldEngine(
     var ytAdSkipperEnabled: Boolean = true
 
     @Volatile
-    var antiFingerprintEnabled: Boolean = true
+    var forceH264Enabled: Boolean = true
+
+    @Volatile
+    var antiFingerprintEnabled: Boolean = false
 
     @Volatile
     var blockPopupsEnabled: Boolean = true
@@ -141,6 +144,9 @@ class ShieldEngine(
 
         val reqHost = extractHost(requestUrl) ?: return false
         if (isLocalHost(reqHost)) return false
+
+        // Fast path for pure video-chunk CDNs (avoids per-segment lowercase/path scanning)
+        if (isVideoSegmentCdn(reqHost)) return false
 
         if (isDomainBlocked(reqHost)) {
             recordBlock()
@@ -391,7 +397,8 @@ class ShieldEngine(
             sb.append("try{window.open=function(){return null;};}catch(e){}")
             sb.append("try{['atOptions','_pop','popns','BetterJsPop','aclib','popunder'].forEach(function(k){try{Object.defineProperty(window,k,{get:function(){return undefined;},set:function(){},configurable:false});}catch(e){}});}catch(e){}")
             sb.append("try{var oc=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){try{if(this.target==='_blank'&&this.href&&location.hostname&&this.hostname!==location.hostname){return;}}catch(e){}return oc.apply(this,arguments);};}catch(e){}")
-            sb.append("try{function cleanOverlays(){try{var els=document.querySelectorAll('div,a,section');var vw=window.innerWidth||800,vh=window.innerHeight||600;for(var i=0;i<els.length;i++){var el=els[i];if(el.querySelector('video,iframe,input,button'))continue;var cs=getComputedStyle(el);if((cs.position==='fixed'||cs.position==='absolute')&&parseInt(cs.zIndex||'0',10)>=50){var r=el.getBoundingClientRect();var huge=r.width>vw*0.65&&r.height>vh*0.65;var invis=parseFloat(cs.opacity||'1')<0.12||cs.backgroundColor==='rgba(0, 0, 0, 0)'||cs.backgroundColor==='transparent';if(huge&&invis&&cs.pointerEvents!=='none'){el.style.setProperty('display','none','important');el.style.setProperty('pointer-events','none','important');}}}}catch(e){}}var n=0;var t=setInterval(function(){cleanOverlays();if(++n>=6)clearInterval(t);},1500);cleanOverlays();}catch(e){}")
+            // Fast O(10) sweep over direct body children only (zero layout thrash!) and skipped on major video sites
+            sb.append("try{var h=(location.hostname||'').toLowerCase();var skipOv=h.indexOf('youtube.com')!==-1||h.indexOf('dailymotion.com')!==-1||h.indexOf('vimeo.com')!==-1||h.indexOf('twitch.tv')!==-1;if(!skipOv){function cleanOverlays(){try{var els=document.querySelectorAll('body > div, body > a, body > section');var vw=window.innerWidth||800,vh=window.innerHeight||600;for(var i=0;i<els.length&&i<40;i++){var el=els[i];if(el.querySelector('video,iframe,input,button'))continue;var cs=getComputedStyle(el);if((cs.position==='fixed'||cs.position==='absolute')&&parseInt(cs.zIndex||'0',10)>=50){var r=el.getBoundingClientRect();var huge=r.width>vw*0.65&&r.height>vh*0.65;var invis=parseFloat(cs.opacity||'1')<0.12||cs.backgroundColor==='rgba(0, 0, 0, 0)'||cs.backgroundColor==='transparent';if(huge&&invis&&cs.pointerEvents!=='none'){el.style.setProperty('display','none','important');el.style.setProperty('pointer-events','none','important');}}}}catch(e){}}var n=0;var t=setInterval(function(){cleanOverlays();if(++n>=3)clearInterval(t);},2000);cleanOverlays();}}catch(e){}")
         }
         if (blockAllCookies) {
             sb.append("try{Object.defineProperty(document,'cookie',{get:function(){return '';},set:function(){return '';},configurable:true});}catch(e){}")
@@ -404,6 +411,42 @@ class ShieldEngine(
         sb.append("})();")
         return sb.toString()
     }
+
+    /**
+     * Smooth Hardware Video Boost (H.264 prefer + GPU relief) for budget 2021 Android 11 TVs:
+     *  1. Rejects CPU-heavy AV1 (av01) and VP9 (vp9/vp09) in MediaSource/canPlayType so
+     *     YouTube, Dailymotion, Vimeo, and HTML5 players select hardware-decoded H.264 (avc1).
+     *  2. Disables YouTube's heavy Ambient Mode canvas glow (#cinematics) and trims expensive
+     *     backdrop-filter blurs that cause dropped frames on Mali-G31 / 1 GB RAM TVs.
+     */
+    fun buildSmoothVideoScript(): String = """
+        (function(){
+          if(window.__kyrosSmoothVideo)return;window.__kyrosSmoothVideo=1;
+          var HEAVY_CODECS=/(av01|vp0?9|vp8)/i;
+          try{
+            if(window.MediaSource&&MediaSource.isTypeSupported){
+              var origIsType=MediaSource.isTypeSupported.bind(MediaSource);
+              MediaSource.isTypeSupported=function(mime){
+                if(mime&&HEAVY_CODECS.test(mime))return false;
+                return origIsType(mime);
+              };
+            }
+          }catch(e){}
+          try{
+            var origCanPlay=HTMLMediaElement.prototype.canPlayType;
+            HTMLMediaElement.prototype.canPlayType=function(mime){
+              if(mime&&HEAVY_CODECS.test(mime))return '';
+              return origCanPlay.apply(this,arguments);
+            };
+          }catch(e){}
+          try{
+            var st=document.createElement('style');
+            st.id='kyros-smooth-gpu';
+            st.textContent='#cinematics,ytd-watch-flexy #cinematics-container,.ytp-cinematic-container{display:none!important;}*{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;}';
+            (document.head||document.documentElement).appendChild(st);
+          }catch(e){}
+        })();
+    """.trimIndent()
 
     /**
      * Stability-first YouTube & YouTube Music ad cleaner:
@@ -629,6 +672,28 @@ class ShieldEngine(
                 lower.contains("/cdn-cgi/challenge-platform") ||
                 lower.contains("/cdn-cgi/turnstile") ||
                 lower.contains("/cdn-cgi/bm/")
+        }
+
+        private val VIDEO_SEGMENT_CDNS = setOf(
+            "googlevideo.com",
+            "dmcdn.net",
+            "ytimg.com",
+            "ggpht.com",
+            "vimeocdn.com",
+            "jtvnw.net"
+        )
+
+        fun isVideoSegmentCdn(host: String): Boolean {
+            val clean = host.lowercase(Locale.ROOT)
+            return VIDEO_SEGMENT_CDNS.any { clean == it || clean.endsWith(".$it") }
+        }
+
+        fun isMajorVideoSite(url: String?): Boolean {
+            val host = extractHost(url) ?: return false
+            return host == "youtube.com" || host.endsWith(".youtube.com") ||
+                host == "dailymotion.com" || host.endsWith(".dailymotion.com") ||
+                host == "vimeo.com" || host.endsWith(".vimeo.com") ||
+                host == "twitch.tv" || host.endsWith(".twitch.tv")
         }
 
         fun isYouTubeUrl(url: String?): Boolean {

@@ -82,6 +82,11 @@ class PreferencesStore(context: Context) {
         get() = prefs.getBoolean("yt_ad_skipper", true)
         set(value) = prefs.edit().putBoolean("yt_ad_skipper", value).apply()
 
+    // Forces H.264 (hardware decoded) instead of CPU-heavy AV1/VP9 on budget 2021 TVs
+    var forceH264Enabled: Boolean
+        get() = prefs.getBoolean("force_h264", true)
+        set(value) = prefs.edit().putBoolean("force_h264", value).apply()
+
     // Default false so strict bot checks & video players never break on navigator descriptor tampering
     var antiFingerprintEnabled: Boolean
         get() = prefs.getBoolean("anti_fingerprint", false)
@@ -181,8 +186,8 @@ class PreferencesStore(context: Context) {
         Bookmark("Google", "https://www.google.com", "#00D4FF"),
         Bookmark("YouTube", "https://m.youtube.com", "#FF4E45"),
         Bookmark("YouTube Music", "https://music.youtube.com", "#FF5E6C"),
+        Bookmark("Dailymotion", "https://www.dailymotion.com", "#00AAFF"),
         Bookmark("Wikipedia", "https://en.wikipedia.org", "#8B5CF6"),
-        Bookmark("Internet Archive", "https://archive.org", "#2ED573"),
-        Bookmark("Reddit", "https://old.reddit.com", "#FF8C42")
+        Bookmark("Internet Archive", "https://archive.org", "#2ED573")
     )
 }

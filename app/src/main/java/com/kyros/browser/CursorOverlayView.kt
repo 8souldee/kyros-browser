@@ -13,6 +13,11 @@ import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
 
+/**
+ * VSync-synced D-pad virtual cursor for Android TV remotes.
+ * Auto-hides after 4 seconds of inactivity so low-end Mali GPUs don't composite
+ * an extra fullscreen overlay layer on top of playing YouTube/Dailymotion video frames.
+ */
 class CursorOverlayView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null
@@ -33,6 +38,7 @@ class CursorOverlayView @JvmOverloads constructor(
     var cursorActive: Boolean = false
         private set
 
+    private var pointerVisible: Boolean = true
     private var vx = 0f
     private var vy = 0f
     private var holdTicks = 0
@@ -46,7 +52,7 @@ class CursorOverlayView @JvmOverloads constructor(
     private val pointerRadius = 11f * density
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#E67C5CFF")
+        color = Color.parseColor("#E68B5CF6")
         style = Paint.Style.FILL
     }
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -59,16 +65,24 @@ class CursorOverlayView @JvmOverloads constructor(
         style = Paint.Style.FILL
     }
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#FB542B")
+        color = Color.parseColor("#00D4FF")
         style = Paint.Style.FILL
     }
 
     private val handler = Handler(Looper.getMainLooper())
+    private val autoHideRunnable = Runnable {
+        if (cursorActive && vx == 0f && vy == 0f) {
+            pointerVisible = false
+            visibility = GONE
+        }
+    }
+
     private val tickRunnable = object : Runnable {
         override fun run() {
             if (!cursorActive || (vx == 0f && vy == 0f)) {
                 isTickRunning = false
                 holdTicks = 0
+                scheduleAutoHide()
                 return
             }
             holdTicks++
@@ -83,7 +97,8 @@ class CursorOverlayView @JvmOverloads constructor(
             }
 
             invalidate()
-            handler.postDelayed(this, 16L)
+            // VSync-synced frame scheduling for butter-smooth cursor motion
+            postOnAnimation(this)
         }
     }
 
@@ -105,20 +120,43 @@ class CursorOverlayView @JvmOverloads constructor(
     fun setCursorMode(active: Boolean) {
         if (cursorActive == active) return
         cursorActive = active
+        handler.removeCallbacks(autoHideRunnable)
+        removeCallbacks(tickRunnable)
         if (!active) {
             vx = 0f
             vy = 0f
             holdTicks = 0
-            handler.removeCallbacks(tickRunnable)
             isTickRunning = false
-        } else if (!initialized && width > 0 && height > 0) {
-            cursorX = width / 2f
-            cursorY = height / 2f
-            initialized = true
+            pointerVisible = false
+            visibility = GONE
+        } else {
+            if (!initialized && width > 0 && height > 0) {
+                cursorX = width / 2f
+                cursorY = height / 2f
+                initialized = true
+            }
+            pointerVisible = true
+            visibility = VISIBLE
+            scheduleAutoHide()
         }
-        visibility = if (active) VISIBLE else GONE
         invalidate()
         listener?.onCursorModeChanged(active)
+    }
+
+    private fun wakePointer() {
+        handler.removeCallbacks(autoHideRunnable)
+        if (!pointerVisible) {
+            pointerVisible = true
+            visibility = VISIBLE
+            invalidate()
+        }
+    }
+
+    private fun scheduleAutoHide() {
+        handler.removeCallbacks(autoHideRunnable)
+        if (cursorActive) {
+            handler.postDelayed(autoHideRunnable, AUTO_HIDE_DELAY_MS)
+        }
     }
 
     fun handleKeyEvent(event: KeyEvent): Boolean {
@@ -130,6 +168,7 @@ class CursorOverlayView @JvmOverloads constructor(
             code == KeyEvent.KEYCODE_DPAD_DOWN
 
         if (isDir) {
+            wakePointer()
             if (event.action == KeyEvent.ACTION_DOWN) {
                 when (code) {
                     KeyEvent.KEYCODE_DPAD_LEFT -> vx = -1f
@@ -140,7 +179,7 @@ class CursorOverlayView @JvmOverloads constructor(
                 if (!isTickRunning) {
                     isTickRunning = true
                     holdTicks = 0
-                    handler.post(tickRunnable)
+                    postOnAnimation(tickRunnable)
                 }
             } else if (event.action == KeyEvent.ACTION_UP) {
                 when (code) {
@@ -149,16 +188,19 @@ class CursorOverlayView @JvmOverloads constructor(
                 }
                 if (abs(vx) < 0.1f && abs(vy) < 0.1f) {
                     holdTicks = 0
-                    handler.removeCallbacks(tickRunnable)
+                    removeCallbacks(tickRunnable)
                     isTickRunning = false
+                    scheduleAutoHide()
                 }
             }
             return true
         }
 
         if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
+            wakePointer()
             if (event.action == KeyEvent.ACTION_UP) {
                 simulateTap()
+                scheduleAutoHide()
             }
             return true
         }
@@ -178,7 +220,7 @@ class CursorOverlayView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (!cursorActive) return
+        if (!cursorActive || !pointerVisible) return
         canvas.drawCircle(cursorX + 2f * density, cursorY + 3f * density, pointerRadius, shadowPaint)
         canvas.drawCircle(cursorX, cursorY, pointerRadius, fillPaint)
         canvas.drawCircle(cursorX, cursorY, pointerRadius, ringPaint)
@@ -186,8 +228,13 @@ class CursorOverlayView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
-        handler.removeCallbacks(tickRunnable)
+        handler.removeCallbacks(autoHideRunnable)
+        removeCallbacks(tickRunnable)
         isTickRunning = false
         super.onDetachedFromWindow()
+    }
+
+    companion object {
+        private const val AUTO_HIDE_DELAY_MS = 4000L
     }
 }

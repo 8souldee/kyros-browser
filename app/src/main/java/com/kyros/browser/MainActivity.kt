@@ -105,6 +105,7 @@ class MainActivity : AppCompatActivity() {
             blockCookieBannersEnabled = prefs.blockCookieBannersEnabled
             blockAdRedirectsEnabled = prefs.blockAdRedirectsEnabled
             ytAdSkipperEnabled = prefs.ytAdSkipperEnabled
+            forceH264Enabled = prefs.forceH264Enabled
             antiFingerprintEnabled = prefs.antiFingerprintEnabled
             blockPopupsEnabled = prefs.blockPopupsEnabled
             setInitialTotalBlocked(prefs.totalBlocked)
@@ -336,6 +337,7 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
             setBackgroundColor(getColor(R.color.bg_black))
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             isFocusable = true
             isFocusableInTouchMode = true
 
@@ -343,6 +345,7 @@ class MainActivity : AppCompatActivity() {
                 javaScriptEnabled = true
                 domStorageEnabled = true
                 databaseEnabled = false
+                offscreenPreRaster = false
                 setSupportMultipleWindows(false)
                 javaScriptCanOpenWindowsAutomatically = false
                 allowFileAccess = false
@@ -483,11 +486,13 @@ class MainActivity : AppCompatActivity() {
             progressBar.visibility = View.VISIBLE
             progressBar.progress = 15
             updateShieldBadge()
-            // Wait until DOM commits before injecting shims so verification pages are never disturbed
+            injectSmoothVideoBoost(view)
+            // Wait until DOM commits before injecting privacy shims so verification pages stay clean
         }
 
         override fun onPageCommitVisible(view: WebView?, url: String?) {
             super.onPageCommitVisible(view, url)
+            injectSmoothVideoBoost(view)
             injectPrivacyShims(view)
             injectCosmeticFilter(view)
         }
@@ -575,6 +580,12 @@ class MainActivity : AppCompatActivity() {
         customVideoCallback = null
     }
 
+    private fun injectSmoothVideoBoost(view: WebView?) {
+        if (view == null || !shieldEngine.forceH264Enabled) return
+        if (ShieldEngine.isCloudflareVerificationUrl(currentPageUrl)) return
+        view.evaluateJavascript(shieldEngine.buildSmoothVideoScript(), null)
+    }
+
     private fun injectPrivacyShims(view: WebView?) {
         if (view == null || !shieldEngine.isSiteShieldsUp(currentPageUrl)) return
         if (ShieldEngine.isCloudflareVerificationUrl(currentPageUrl)) return
@@ -613,6 +624,8 @@ class MainActivity : AppCompatActivity() {
         val cleanUrl = shieldEngine.sanitizeNavigationUrl(rawUrl)
         currentPageUrl = cleanUrl
         tabManager.updateActive(url = cleanUrl, title = cleanUrl, scrollY = 0)
+        // Switch root behind opaque WebView to solid black to kill 3x GPU gradient overdraw on Mali-G31
+        findViewById<View>(R.id.rootContainer).setBackgroundColor(getColor(R.color.bg_black))
         homeDashboard.animate().alpha(0f).setDuration(140L).withEndAction {
             homeDashboard.visibility = View.GONE
             homeDashboard.alpha = 1f
@@ -624,7 +637,7 @@ class MainActivity : AppCompatActivity() {
         val wv = ensureWebView()
         wv.resumeTimers()
         wv.loadUrl(cleanUrl)
-        if (ShieldEngine.isYouTubeUrl(cleanUrl)) {
+        if (ShieldEngine.isMajorVideoSite(cleanUrl)) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else if (customVideoView == null) {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -653,6 +666,7 @@ class MainActivity : AppCompatActivity() {
             it.loadUrl("about:blank")
         }
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        findViewById<View>(R.id.rootContainer).setBackgroundResource(R.drawable.bg_ambient_black)
         currentPageUrl = TabSnapshot.HOME_URL
         shieldEngine.resetPageCounter()
         urlBar.setText("")
@@ -839,6 +853,10 @@ class MainActivity : AppCompatActivity() {
         addToggle("YouTube & YT Music Ad Skipper", shieldEngine.ytAdSkipperEnabled) {
             shieldEngine.ytAdSkipperEnabled = it
             prefs.ytAdSkipperEnabled = it
+        }
+        addToggle("Smooth Video (Force H.264 HW Decode)", shieldEngine.forceH264Enabled) {
+            shieldEngine.forceH264Enabled = it
+            prefs.forceH264Enabled = it
         }
         addToggle("Block Cookie Banners & GDPR Popups", shieldEngine.blockCookieBannersEnabled) {
             shieldEngine.blockCookieBannersEnabled = it
@@ -1125,6 +1143,8 @@ class MainActivity : AppCompatActivity() {
         val options = arrayOf(
             "Search Engine: ${currentEngine.label}",
             "Lively Sound Preset: ${prefs.audioPreset.label}",
+            "Smooth Video (H.264 HW Decode): ${if (shieldEngine.forceH264Enabled) "ON" else "OFF"}",
+            "Open Current Link in External Player (VLC / MX)",
             "Cookie Mode: ${shieldEngine.cookieMode.label}",
             "Bookmark Current Page",
             "User-Agent: ${if (prefs.desktopUserAgent) "Desktop" else "TV/Mobile"}",
@@ -1140,15 +1160,26 @@ class MainActivity : AppCompatActivity() {
                 when (which) {
                     0 -> showSearchEnginePicker()
                     1 -> showAudioPicker()
-                    2 -> showCookieModePicker()
-                    3 -> bookmarkCurrentPage()
-                    4 -> {
+                    2 -> {
+                        val next = !shieldEngine.forceH264Enabled
+                        shieldEngine.forceH264Enabled = next
+                        prefs.forceH264Enabled = next
+                        Toast.makeText(
+                            this,
+                            "Smooth Video (H.264 HW): ${if (next) "ON" else "OFF"} — reload page",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    3 -> openInExternalPlayer()
+                    4 -> showCookieModePicker()
+                    5 -> bookmarkCurrentPage()
+                    6 -> {
                         prefs.desktopUserAgent = !prefs.desktopUserAgent
                         webView?.settings?.userAgentString =
                             if (prefs.desktopUserAgent) DESKTOP_UA else cleanMobileUa.ifEmpty { MOBILE_UA }
                         Toast.makeText(this, "User-Agent updated. Reload page.", Toast.LENGTH_SHORT).show()
                     }
-                    5 -> {
+                    7 -> {
                         prefs.cursorEnabledByDefault = !prefs.cursorEnabledByDefault
                         Toast.makeText(
                             this,
@@ -1156,7 +1187,7 @@ class MainActivity : AppCompatActivity() {
                             Toast.LENGTH_SHORT
                         ).show()
                     }
-                    6 -> {
+                    8 -> {
                         prefs.clearOnExit = !prefs.clearOnExit
                         Toast.makeText(
                             this,
@@ -1164,8 +1195,8 @@ class MainActivity : AppCompatActivity() {
                             Toast.LENGTH_SHORT
                         ).show()
                     }
-                    7 -> updateRemoteBlocklist()
-                    8 -> {
+                    9 -> updateRemoteBlocklist()
+                    10 -> {
                         webView?.clearCache(true)
                         CookieManager.getInstance().removeAllCookies(null)
                         cacheDir.deleteRecursively()
@@ -1176,6 +1207,22 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("Close", null)
             .show()
+    }
+
+    private fun openInExternalPlayer() {
+        if (currentPageUrl == TabSnapshot.HOME_URL || !shieldEngine.isAllowedNavigationScheme(currentPageUrl)) {
+            Toast.makeText(this, "Open a video page or stream link first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(android.net.Uri.parse(currentPageUrl), "video/*")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(Intent.createChooser(intent, "Play stream with"))
+        } catch (_: Exception) {
+            Toast.makeText(this, "No external video player installed.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun showSearchEnginePicker() {

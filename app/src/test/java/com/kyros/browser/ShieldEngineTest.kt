@@ -205,4 +205,32 @@ class ShieldEngineTest {
         val count = hostsFile.inputStream().use { engine.loadDomainsFromStream(it) }
         assertTrue("Expected >= 50,000 bundled hosts, got $count", count >= 50_000)
     }
+
+    @Test
+    fun smoothVideoBoostAndCdnFastPathWorkCorrectly() {
+        val engine = createEngine()
+        assertTrue(ShieldEngine.isVideoSegmentCdn("rr3---sn-abc.googlevideo.com"))
+        assertTrue(ShieldEngine.isVideoSegmentCdn("s1.dmcdn.net"))
+        assertFalse(ShieldEngine.isVideoSegmentCdn("doubleclick.net"))
+        assertFalse(
+            engine.shouldBlockRequest(
+                "https://rr3---sn-abc.googlevideo.com/videoplayback?id=1",
+                "https://m.youtube.com"
+            )
+        )
+        assertTrue(ShieldEngine.isMajorVideoSite("https://www.dailymotion.com/video/x123"))
+        assertTrue(ShieldEngine.isMajorVideoSite("https://m.youtube.com"))
+        assertTrue(ShieldEngine.isMajorVideoSite("https://music.youtube.com"))
+
+        val smooth = engine.buildSmoothVideoScript()
+        assertTrue(smooth.contains("HEAVY_CODECS"))
+        assertTrue(smooth.contains("av01"))
+        assertTrue(smooth.contains("MediaSource.isTypeSupported"))
+        assertTrue(smooth.contains("canPlayType"))
+        assertTrue(smooth.contains("cinematics"))
+
+        val shim = engine.buildPrivacyShimScript(blockPopups = true, blockAllCookies = false, antiFingerprint = false)
+        assertTrue(shim.contains("body > div, body > a, body > section"))
+        assertTrue(shim.contains("dailymotion.com"))
+    }
 }
