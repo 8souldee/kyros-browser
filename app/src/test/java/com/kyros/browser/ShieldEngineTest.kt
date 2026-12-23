@@ -162,4 +162,36 @@ class ShieldEngineTest {
         assertTrue(shim.contains("deviceMemory"))
         assertFalse(shim.contains("getImageData"))
     }
+
+    @Test
+    fun cloudflareAndYouTubeMusicHelpersWorkCorrectly() {
+        val engine = createEngine()
+        engine.shieldLevel = ShieldLevel.AGGRESSIVE
+        assertTrue(ShieldEngine.isCloudflareVerificationUrl("https://challenges.cloudflare.com/turnstile/v0/api.js"))
+        assertTrue(ShieldEngine.isCloudflareVerificationUrl("https://flixbaba.st/cdn-cgi/challenge-platform/h/b"))
+        assertFalse(
+            engine.shouldBlockRequest(
+                "https://challenges.cloudflare.com/turnstile/v0/api.js",
+                "https://flixbaba.st",
+                isSubFrame = true
+            )
+        )
+
+        assertEquals(
+            "Mozilla/5.0 (Linux; Android 11; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.6045.193 Mobile Safari/537.36",
+            ShieldEngine.stripWebViewMarker(
+                "Mozilla/5.0 (Linux; Android 11; TV; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/119.0.6045.193 Mobile Safari/537.36"
+            )
+        )
+
+        assertTrue(ShieldEngine.isYouTubeUrl("https://music.youtube.com/watch?v=abc"))
+        assertTrue(ShieldEngine.isYouTubeUrl("https://m.youtube.com"))
+        assertFalse(ShieldEngine.isYouTubeUrl("https://notyoutube.com"))
+
+        val ytSkip = engine.buildYouTubeAdSkipScript()
+        assertTrue(ytSkip.contains("adPlacements"))
+        assertTrue(ytSkip.contains("/youtubei/v1/player"))
+        assertTrue(ytSkip.contains("ytp-skip-ad-button"))
+        assertTrue(ytSkip.contains("video.currentTime=video.duration"))
+    }
 }

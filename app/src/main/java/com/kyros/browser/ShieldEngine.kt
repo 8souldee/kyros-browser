@@ -54,6 +54,9 @@ class ShieldEngine(
     var blockAdRedirectsEnabled: Boolean = true
 
     @Volatile
+    var ytAdSkipperEnabled: Boolean = true
+
+    @Volatile
     var antiFingerprintEnabled: Boolean = true
 
     @Volatile
@@ -132,6 +135,9 @@ class ShieldEngine(
         if (!shieldsEnabled) return false
         val pageHost = extractHost(pageUrl)
         if (pageHost != null && isHostAllowlisted(pageHost)) return false
+
+        // Do not block legitimate Cloudflare verification / Turnstile resources
+        if (isCloudflareVerificationUrl(requestUrl)) return false
 
         val reqHost = extractHost(requestUrl) ?: return false
         if (isLocalHost(reqHost)) return false
@@ -293,7 +299,8 @@ class ShieldEngine(
             ".adsbygoogle",
             "[id^='google_ads_']",
             "[id^='div-gpt-ad']",
-            "[id^='container-']",
+            "[id^='ad-container']",
+            "[id^='container-'][id$='ad']",
             ".ad-banner",
             ".ad-container",
             ".ad-wrapper",
@@ -330,9 +337,17 @@ class ShieldEngine(
             "ytd-display-ad-renderer",
             "ytd-promoted-sparkles-web-renderer",
             "ytd-ad-slot-renderer",
+            "ytd-in-feed-ad-layout-renderer",
+            "ytd-promoted-video-renderer",
             "ytd-banner-promo-renderer",
             "ytm-promoted-sparkles-web-renderer",
+            "ytm-promoted-video-renderer",
             "ytm-companion-slot-renderer",
+            "ytmusic-mealbar-promo-renderer",
+            "ytmusic-statement-banner-renderer",
+            ".ytp-ad-module",
+            ".ytp-ad-preview-container",
+            ".ytp-ad-player-overlay",
             ".video-ads",
             ".ytp-ad-overlay-container"
         )
@@ -347,6 +362,7 @@ class ShieldEngine(
 
         return """
             (function(){
+              if (location.pathname.indexOf('/cdn-cgi/') === 0 || document.querySelector('#challenge-form,#cf-wrapper,.cf-turnstile')) return;
               if (document.getElementById('kyros-cosmetic')) return;
               var s = document.createElement('style');
               s.id = 'kyros-cosmetic';
@@ -358,6 +374,7 @@ class ShieldEngine(
 
     /**
      * Hardened privacy, anti-popunder, invisible-overlay killer & optional anti-fingerprinting shim.
+     * Skips injecting on Cloudflare verification pages so legitimate human checks work cleanly.
      */
     fun buildPrivacyShimScript(
         blockPopups: Boolean = blockPopupsEnabled,
@@ -365,6 +382,7 @@ class ShieldEngine(
         antiFingerprint: Boolean = antiFingerprintEnabled
     ): String {
         val sb = StringBuilder("(function(){")
+        sb.append("if(location.pathname.indexOf('/cdn-cgi/')===0||document.querySelector('#challenge-form,#cf-wrapper,.cf-turnstile'))return;")
         sb.append("if(window.__kyrosShim)return;window.__kyrosShim=1;")
         sb.append("try{Object.defineProperty(navigator,'globalPrivacyControl',{get:function(){return true;},configurable:true});}catch(e){}")
         sb.append("try{Object.defineProperty(navigator,'doNotTrack',{get:function(){return '1';},configurable:true});}catch(e){}")
@@ -372,11 +390,8 @@ class ShieldEngine(
 
         if (blockPopups) {
             sb.append("try{window.open=function(){return null;};}catch(e){}")
-            // Neutralize well-known streaming popunder globals
             sb.append("try{['atOptions','_pop','popns','BetterJsPop','aclib','popunder'].forEach(function(k){try{Object.defineProperty(window,k,{get:function(){return undefined;},set:function(){},configurable:false});}catch(e){}});}catch(e){}")
-            // Block programmatic fake <a target="_blank"> click popunders
             sb.append("try{var oc=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){try{if(this.target==='_blank'&&this.href&&location.hostname&&this.hostname!==location.hostname){return;}}catch(e){}return oc.apply(this,arguments);};}catch(e){}")
-            // Bounded lightweight sweep removing invisible full-screen clickjack overlays
             sb.append("try{function cleanOverlays(){try{var els=document.querySelectorAll('div,a,section');var vw=window.innerWidth||800,vh=window.innerHeight||600;for(var i=0;i<els.length;i++){var el=els[i];if(el.querySelector('video,iframe,input,button'))continue;var cs=getComputedStyle(el);if((cs.position==='fixed'||cs.position==='absolute')&&parseInt(cs.zIndex||'0',10)>=50){var r=el.getBoundingClientRect();var huge=r.width>vw*0.65&&r.height>vh*0.65;var invis=parseFloat(cs.opacity||'1')<0.12||cs.backgroundColor==='rgba(0, 0, 0, 0)'||cs.backgroundColor==='transparent';if(huge&&invis&&cs.pointerEvents!=='none'){el.style.setProperty('display','none','important');el.style.setProperty('pointer-events','none','important');}}}}catch(e){}}var n=0;var t=setInterval(function(){cleanOverlays();if(++n>=6)clearInterval(t);},1500);cleanOverlays();}catch(e){}")
         }
         if (blockAllCookies) {
@@ -390,6 +405,61 @@ class ShieldEngine(
         sb.append("})();")
         return sb.toString()
     }
+
+    /**
+     * Client-side YouTube & YouTube Music ad cleaner:
+     *  1. Strips adPlacements / playerAds / adSlots from initial & fetched player JSON.
+     *  2. Mutes, fast-forwards to end, and auto-clicks skip buttons on any active ad break
+     *     (so even 2-minute unskippable YT Music ads finish in under a second).
+     */
+    fun buildYouTubeAdSkipScript(): String = """
+        (function(){
+          if(window.__kyrosYtSkip)return;window.__kyrosYtSkip=1;
+          var AD_KEYS=['adPlacements','playerAds','adSlots','adBreakHeartbeatParams'];
+          function stripAds(obj){
+            if(!obj||typeof obj!=='object')return obj;
+            for(var i=0;i<AD_KEYS.length;i++){if(AD_KEYS[i] in obj){try{delete obj[AD_KEYS[i]];}catch(e){obj[AD_KEYS[i]]=undefined;}}}
+            return obj;
+          }
+          try{if(window.ytInitialPlayerResponse)stripAds(window.ytInitialPlayerResponse);}catch(e){}
+          try{
+            var origFetch=window.fetch;
+            if(origFetch){
+              window.fetch=function(input,init){
+                var u=(typeof input==='string')?input:(input&&input.url?input.url:'');
+                if(u.indexOf('/youtubei/v1/player')!==-1){
+                  return origFetch.apply(this,arguments).then(function(res){
+                    return res.clone().json().then(function(data){
+                      stripAds(data);
+                      return new Response(JSON.stringify(data),{status:res.status,statusText:res.statusText,headers:res.headers});
+                    }).catch(function(){return res;});
+                  });
+                }
+                return origFetch.apply(this,arguments);
+              };
+            }
+          }catch(e){}
+          var wasMutedByUs=false;
+          setInterval(function(){
+            try{
+              var skip=document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-ad-overlay-close-button');
+              if(skip){skip.click();}
+              var player=document.querySelector('#movie_player,.html5-video-player');
+              var video=document.querySelector('video');
+              var adPlaying=(player&&(player.classList.contains('ad-showing')||player.classList.contains('ad-interrupting')))||!!document.querySelector('.ytp-ad-player-overlay-instream-info');
+              if(video&&adPlaying){
+                if(!video.muted){video.muted=true;wasMutedByUs=true;}
+                if(isFinite(video.duration)&&video.duration>0){video.currentTime=video.duration;}
+                else{video.playbackRate=16;}
+              }else if(video&&wasMutedByUs){
+                video.muted=false;
+                video.playbackRate=1;
+                wasMutedByUs=false;
+              }
+            }catch(e){}
+          },400);
+        })();
+    """.trimIndent()
 
     companion object {
         private val TRACKING_PARAMS = setOf(
@@ -532,6 +602,33 @@ class ShieldEngine(
             ".gdpr-banner",
             ".gdpr-modal"
         )
+
+        fun isCloudflareVerificationUrl(url: String?): Boolean {
+            if (url.isNullOrBlank()) return false
+            val lower = url.lowercase(Locale.ROOT)
+            return lower.contains("challenges.cloudflare.com") ||
+                lower.contains("/cdn-cgi/challenge-platform") ||
+                lower.contains("/cdn-cgi/turnstile") ||
+                lower.contains("/cdn-cgi/bm/")
+        }
+
+        fun isYouTubeUrl(url: String?): Boolean {
+            val host = extractHost(url) ?: return false
+            return host == "youtube.com" || host.endsWith(".youtube.com")
+        }
+
+        /**
+         * Removes the embedded WebView "; wv" token while preserving the TV's real
+         * Chromium version so TLS and Sec-CH-UA Client Hints stay consistent.
+         */
+        fun stripWebViewMarker(rawUa: String?): String {
+            if (rawUa.isNullOrBlank()) return ""
+            return rawUa
+                .replace("; wv", "")
+                .replace(Regex("\\s*Version/\\d+\\.\\d+"), "")
+                .replace(Regex("\\s{2,}"), " ")
+                .trim()
+        }
 
         fun isTrustedCdnHost(host: String): Boolean {
             val clean = host.lowercase(Locale.ROOT)

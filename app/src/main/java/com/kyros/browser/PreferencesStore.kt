@@ -70,6 +70,10 @@ class PreferencesStore(context: Context) {
         get() = prefs.getBoolean("block_ad_redirects", true)
         set(value) = prefs.edit().putBoolean("block_ad_redirects", value).apply()
 
+    var ytAdSkipperEnabled: Boolean
+        get() = prefs.getBoolean("yt_ad_skipper", true)
+        set(value) = prefs.edit().putBoolean("yt_ad_skipper", value).apply()
+
     var antiFingerprintEnabled: Boolean
         get() = prefs.getBoolean("anti_fingerprint", true)
         set(value) = prefs.edit().putBoolean("anti_fingerprint", value).apply()

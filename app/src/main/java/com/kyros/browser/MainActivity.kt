@@ -79,6 +79,7 @@ class MainActivity : AppCompatActivity() {
     private var lastBadgeUpdateMs: Long = 0L
     private var lastBackPressMs: Long = 0L
     private var bookmarks: MutableList<Bookmark> = mutableListOf()
+    private var cleanMobileUa: String = ""
 
     private val emptyResponseBytes = ByteArray(0)
 
@@ -96,6 +97,7 @@ class MainActivity : AppCompatActivity() {
             cosmeticFilterEnabled = prefs.cosmeticFilterEnabled
             blockCookieBannersEnabled = prefs.blockCookieBannersEnabled
             blockAdRedirectsEnabled = prefs.blockAdRedirectsEnabled
+            ytAdSkipperEnabled = prefs.ytAdSkipperEnabled
             antiFingerprintEnabled = prefs.antiFingerprintEnabled
             blockPopupsEnabled = prefs.blockPopupsEnabled
             setInitialTotalBlocked(prefs.totalBlocked)
@@ -282,7 +284,10 @@ class MainActivity : AppCompatActivity() {
                 builtInZoomControls = false
                 displayZoomControls = false
                 cacheMode = WebSettings.LOAD_DEFAULT
-                userAgentString = if (prefs.desktopUserAgent) DESKTOP_UA else MOBILE_UA
+                if (cleanMobileUa.isEmpty()) {
+                    cleanMobileUa = ShieldEngine.stripWebViewMarker(userAgentString).ifEmpty { MOBILE_UA }
+                }
+                userAgentString = if (prefs.desktopUserAgent) DESKTOP_UA else cleanMobileUa
             }
 
             applyCookiePolicy(this)
@@ -424,6 +429,7 @@ class MainActivity : AppCompatActivity() {
             )
             injectPrivacyShims(view)
             injectCosmeticFilter(view)
+            CookieManager.getInstance().flush()
             updateShieldBadge()
             updateTabsBadge()
             persistStats()
@@ -493,13 +499,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun injectPrivacyShims(view: WebView?) {
         if (view == null || !shieldEngine.isSiteShieldsUp(currentPageUrl)) return
+        if (ShieldEngine.isCloudflareVerificationUrl(currentPageUrl)) return
         view.evaluateJavascript(shieldEngine.buildPrivacyShimScript(), null)
+        if (shieldEngine.ytAdSkipperEnabled && ShieldEngine.isYouTubeUrl(currentPageUrl)) {
+            view.evaluateJavascript(shieldEngine.buildYouTubeAdSkipScript(), null)
+        }
     }
 
     private fun injectCosmeticFilter(view: WebView?) {
         if (view == null || !shieldEngine.cosmeticFilterEnabled || !shieldEngine.isSiteShieldsUp(currentPageUrl)) {
             return
         }
+        if (ShieldEngine.isCloudflareVerificationUrl(currentPageUrl)) return
         view.evaluateJavascript(shieldEngine.buildCosmeticHideScript(), null)
     }
 
@@ -725,6 +736,10 @@ class MainActivity : AppCompatActivity() {
         addToggle("Block Ad Redirects & Popunders", shieldEngine.blockAdRedirectsEnabled) {
             shieldEngine.blockAdRedirectsEnabled = it
             prefs.blockAdRedirectsEnabled = it
+        }
+        addToggle("YouTube & YT Music Ad Skipper", shieldEngine.ytAdSkipperEnabled) {
+            shieldEngine.ytAdSkipperEnabled = it
+            prefs.ytAdSkipperEnabled = it
         }
         addToggle("Block Cookie Banners & GDPR Popups", shieldEngine.blockCookieBannersEnabled) {
             shieldEngine.blockCookieBannersEnabled = it
@@ -1029,7 +1044,7 @@ class MainActivity : AppCompatActivity() {
                     3 -> {
                         prefs.desktopUserAgent = !prefs.desktopUserAgent
                         webView?.settings?.userAgentString =
-                            if (prefs.desktopUserAgent) DESKTOP_UA else MOBILE_UA
+                            if (prefs.desktopUserAgent) DESKTOP_UA else cleanMobileUa.ifEmpty { MOBILE_UA }
                         Toast.makeText(this, "User-Agent updated. Reload page.", Toast.LENGTH_SHORT).show()
                     }
                     4 -> {
