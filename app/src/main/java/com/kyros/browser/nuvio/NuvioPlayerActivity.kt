@@ -1,0 +1,208 @@
+package com.kyros.browser.nuvio
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.TextView
+import android.widget.Toast
+import androidx.annotation.OptIn
+import androidx.appcompat.app.AppCompatActivity
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import com.kyros.browser.AudioBoostController
+import com.kyros.browser.PreferencesStore
+import com.kyros.browser.R
+
+/**
+ * Clean, lightweight Media3 ExoPlayer screen for Nuvio streams.
+ * Supports D-pad Left/Right 10s seek, OK play/pause, Kyros audio presets,
+ * automatic Continue Watching progress saving, and external player fallback.
+ */
+@OptIn(UnstableApi::class)
+class NuvioPlayerActivity : AppCompatActivity() {
+
+    companion object {
+        private const val EXTRA_ID = "id"
+        private const val EXTRA_TYPE = "type"
+        private const val EXTRA_TITLE = "title"
+        private const val EXTRA_POSTER = "poster"
+        private const val EXTRA_STREAM_URL = "stream_url"
+        private const val EXTRA_EP_ID = "ep_id"
+        private const val EXTRA_EP_LABEL = "ep_label"
+        private const val EXTRA_START_MS = "start_ms"
+
+        fun createIntent(
+            context: Context,
+            id: String,
+            type: String,
+            title: String,
+            posterUrl: String,
+            streamUrl: String,
+            episodeId: String = "",
+            episodeLabel: String = "",
+            startPosMs: Long = 0L
+        ): Intent = Intent(context, NuvioPlayerActivity::class.java).apply {
+            putExtra(EXTRA_ID, id)
+            putExtra(EXTRA_TYPE, type)
+            putExtra(EXTRA_TITLE, title)
+            putExtra(EXTRA_POSTER, posterUrl)
+            putExtra(EXTRA_STREAM_URL, streamUrl)
+            putExtra(EXTRA_EP_ID, episodeId)
+            putExtra(EXTRA_EP_LABEL, episodeLabel)
+            putExtra(EXTRA_START_MS, startPosMs)
+        }
+    }
+
+    private lateinit var playerView: PlayerView
+    private lateinit var topOverlay: View
+    private lateinit var store: NuvioStore
+    private lateinit var audioBooster: AudioBoostController
+    private var player: ExoPlayer? = null
+
+    private var mediaId = ""
+    private var mediaType = "movie"
+    private var mediaTitle = ""
+    private var posterUrl = ""
+    private var streamUrl = ""
+    private var episodeId = ""
+    private var episodeLabel = ""
+    private var startPosMs = 0L
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        setContentView(R.layout.activity_nuvio_player)
+
+        store = NuvioStore(this)
+        val prefs = PreferencesStore(this)
+        audioBooster = AudioBoostController(this)
+        audioBooster.applyPreset(prefs.audioPreset)
+
+        mediaId = intent.getStringExtra(EXTRA_ID) ?: ""
+        mediaType = intent.getStringExtra(EXTRA_TYPE) ?: "movie"
+        mediaTitle = intent.getStringExtra(EXTRA_TITLE) ?: "Nuvio Stream"
+        posterUrl = intent.getStringExtra(EXTRA_POSTER) ?: ""
+        streamUrl = intent.getStringExtra(EXTRA_STREAM_URL) ?: ""
+        episodeId = intent.getStringExtra(EXTRA_EP_ID) ?: ""
+        episodeLabel = intent.getStringExtra(EXTRA_EP_LABEL) ?: ""
+        startPosMs = intent.getLongExtra(EXTRA_START_MS, 0L)
+
+        if (!streamUrl.startsWith("https://", ignoreCase = true)) {
+            Toast.makeText(this, "Only HTTPS streams are supported", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+
+        playerView = findViewById(R.id.nuvioPlayerView)
+        topOverlay = findViewById(R.id.playerTopOverlay)
+        findViewById<TextView>(R.id.tvPlayerTitle).text =
+            if (episodeLabel.isNotBlank()) "$mediaTitle  ·  $episodeLabel" else mediaTitle
+
+        findViewById<View>(R.id.btnPlayerBack).setOnClickListener { finish() }
+        findViewById<View>(R.id.btnPlayerExternal).setOnClickListener { openExternal() }
+
+        playerView.setControllerVisibilityListener(
+            PlayerView.ControllerVisibilityListener { vis ->
+                topOverlay.visibility = vis
+            }
+        )
+
+        val exo = ExoPlayer.Builder(this).build()
+        player = exo
+        playerView.player = exo
+        exo.setMediaItem(MediaItem.fromUri(streamUrl))
+        if (startPosMs > 3000L) {
+            exo.seekTo(startPosMs)
+        }
+        exo.addListener(object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                Toast.makeText(
+                    this@NuvioPlayerActivity,
+                    "Playback error (${error.errorCodeName}) — try another stream or External Player",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        })
+        exo.prepare()
+        exo.playWhenReady = true
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val exo = player
+        if (exo != null && event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    exo.seekTo((exo.currentPosition + 10_000L).coerceAtMost(exo.duration.coerceAtLeast(0L)))
+                    playerView.showController()
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    exo.seekTo((exo.currentPosition - 10_000L).coerceAtLeast(0L))
+                    playerView.showController()
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_DPAD_CENTER -> {
+                    if (!playerView.isControllerFullyVisible) {
+                        if (exo.isPlaying) exo.pause() else exo.play()
+                        playerView.showController()
+                        return true
+                    }
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun openExternal() {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(Uri.parse(streamUrl), "video/*")
+            })
+        } catch (_: Exception) {
+            Toast.makeText(this, "No external player app found", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun saveProgress() {
+        val exo = player ?: return
+        if (mediaId.isBlank() || streamUrl.isBlank()) return
+        val pos = exo.currentPosition.coerceAtLeast(0L)
+        val dur = exo.duration.coerceAtLeast(0L)
+        store.saveWatchProgress(
+            NuvioWatchEntry(
+                id = mediaId,
+                type = mediaType,
+                title = mediaTitle,
+                posterUrl = posterUrl,
+                streamUrl = streamUrl,
+                episodeId = episodeId,
+                episodeLabel = episodeLabel,
+                positionMs = pos,
+                durationMs = dur
+            )
+        )
+    }
+
+    override fun onPause() {
+        super.onPause()
+        saveProgress()
+        player?.pause()
+    }
+
+    override fun onDestroy() {
+        saveProgress()
+        player?.release()
+        player = null
+        audioBooster.release()
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        super.onDestroy()
+    }
+}

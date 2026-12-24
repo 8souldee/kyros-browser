@@ -838,6 +838,26 @@ class MainActivity : AppCompatActivity() {
         val inflater = LayoutInflater.from(this)
         val gap = dp(8)
 
+        // Built-in clean Nuvio streaming hub tile
+        val nuvioTile = inflater.inflate(R.layout.item_home_tile, speedDialGrid, false)
+        nuvioTile.findViewById<ImageView>(R.id.ivTileIcon).apply {
+            setImageResource(R.drawable.ic_video)
+            setColorFilter(ContextCompat.getColor(this@MainActivity, R.color.accent_ice))
+        }
+        nuvioTile.findViewById<TextView>(R.id.tvTileTitle).text = "Nuvio"
+        nuvioTile.findViewById<TextView>(R.id.tvTileSubtitle).text = "Media hub"
+        nuvioTile.layoutParams = GridLayout.LayoutParams().apply {
+            width = 0
+            columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+            setMargins(gap, gap, gap, gap)
+        }
+        attachFocusMotion(nuvioTile, 1.035f)
+        nuvioTile.setOnClickListener {
+            clickFx(it)
+            startActivity(Intent(this, com.kyros.browser.nuvio.NuvioActivity::class.java))
+        }
+        speedDialGrid.addView(nuvioTile)
+
         bookmarks.forEachIndexed { idx, bm ->
             val host = ShieldEngine.extractHost(bm.url)?.removePrefix("www.") ?: bm.url
             val tile = inflater.inflate(R.layout.item_home_tile, speedDialGrid, false)
@@ -1027,6 +1047,9 @@ class MainActivity : AppCompatActivity() {
 
         val grid = view.findViewById<GridLayout>(R.id.moreMenuGrid)
         val actions = listOf(
+            Triple(R.drawable.ic_video, "Nuvio Hub") {
+                startActivity(Intent(this, com.kyros.browser.nuvio.NuvioActivity::class.java))
+            },
             Triple(R.drawable.ic_find, "Find on Page") { showFindOnPageDialog() },
             Triple(R.drawable.ic_qr, "Phone QR") { showQrBridgeDialog() },
             Triple(R.drawable.ic_cursor, if (cursorOverlay.cursorActive) "Cursor Off" else "Cursor On") { toggleCursorMode() },
