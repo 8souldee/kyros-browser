@@ -96,6 +96,10 @@ class MainActivity : AppCompatActivity() {
     private var lastBackPressMs: Long = 0L
     private var bookmarks: MutableList<Bookmark> = mutableListOf()
     private var cleanMobileUa: String = ""
+    @Volatile
+    private var lastDetectedVideoUrl: String = ""
+    @Volatile
+    private var lastDetectedVideoReferer: String = ""
 
     private val emptyResponseBytes = ByteArray(0)
 
@@ -465,6 +469,13 @@ class MainActivity : AppCompatActivity() {
                 throttledBadgeRefresh()
                 return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(emptyResponseBytes))
             }
+            if (reqUrl.startsWith("https://", true)) {
+                val lower = reqUrl.substringBefore('?').lowercase()
+                if (lower.endsWith(".m3u8") || lower.endsWith(".mpd") || lower.endsWith(".mp4")) {
+                    lastDetectedVideoUrl = reqUrl
+                    lastDetectedVideoReferer = currentPageUrl
+                }
+            }
             return null
         }
 
@@ -529,6 +540,8 @@ class MainActivity : AppCompatActivity() {
         override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
             super.onPageStarted(view, url, favicon)
             currentPageUrl = url ?: TabSnapshot.HOME_URL
+            lastDetectedVideoUrl = ""
+            lastDetectedVideoReferer = ""
             shieldEngine.resetPageCounter()
             urlBar.setText(currentPageUrl)
             updateOmniboxIcon(currentPageUrl)
@@ -1049,6 +1062,28 @@ class MainActivity : AppCompatActivity() {
         val actions = listOf(
             Triple(R.drawable.ic_video, "Nuvio Hub") {
                 startActivity(Intent(this, com.kyros.browser.nuvio.NuvioActivity::class.java))
+            },
+            Triple(R.drawable.ic_play, "Pull Video → Nuvio") {
+                val streamUrl = lastDetectedVideoUrl
+                if (streamUrl.isBlank()) {
+                    Toast.makeText(this, "Start playing a video on the page first", Toast.LENGTH_SHORT).show()
+                } else {
+                    val title = webView?.title?.takeIf { it.isNotBlank() } ?: "Web Video"
+                    val headers = if (lastDetectedVideoReferer.startsWith("https://", true)) {
+                        mapOf("Referer" to lastDetectedVideoReferer)
+                    } else emptyMap()
+                    startActivity(
+                        com.kyros.browser.nuvio.NuvioPlayerActivity.createIntent(
+                            this,
+                            id = streamUrl.hashCode().toString(),
+                            type = "movie",
+                            title = title,
+                            posterUrl = "",
+                            streamUrl = streamUrl,
+                            requestHeaders = headers
+                        )
+                    )
+                }
             },
             Triple(R.drawable.ic_find, "Find on Page") { showFindOnPageDialog() },
             Triple(R.drawable.ic_qr, "Phone QR") { showQrBridgeDialog() },

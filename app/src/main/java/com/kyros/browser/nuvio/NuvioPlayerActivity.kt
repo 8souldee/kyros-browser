@@ -38,6 +38,7 @@ class NuvioPlayerActivity : AppCompatActivity() {
         private const val EXTRA_EP_ID = "ep_id"
         private const val EXTRA_EP_LABEL = "ep_label"
         private const val EXTRA_START_MS = "start_ms"
+        private const val EXTRA_HEADERS_JSON = "headers_json"
 
         fun createIntent(
             context: Context,
@@ -48,7 +49,8 @@ class NuvioPlayerActivity : AppCompatActivity() {
             streamUrl: String,
             episodeId: String = "",
             episodeLabel: String = "",
-            startPosMs: Long = 0L
+            startPosMs: Long = 0L,
+            requestHeaders: Map<String, String> = emptyMap()
         ): Intent = Intent(context, NuvioPlayerActivity::class.java).apply {
             putExtra(EXTRA_ID, id)
             putExtra(EXTRA_TYPE, type)
@@ -58,6 +60,9 @@ class NuvioPlayerActivity : AppCompatActivity() {
             putExtra(EXTRA_EP_ID, episodeId)
             putExtra(EXTRA_EP_LABEL, episodeLabel)
             putExtra(EXTRA_START_MS, startPosMs)
+            if (requestHeaders.isNotEmpty()) {
+                putExtra(EXTRA_HEADERS_JSON, org.json.JSONObject(requestHeaders).toString())
+            }
         }
     }
 
@@ -115,7 +120,36 @@ class NuvioPlayerActivity : AppCompatActivity() {
             }
         )
 
-        val exo = ExoPlayer.Builder(this).build()
+        val headersMap = mutableMapOf<String, String>()
+        intent.getStringExtra(EXTRA_HEADERS_JSON)?.let { raw ->
+            try {
+                val obj = org.json.JSONObject(raw)
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    headersMap[k] = obj.optString(k, "")
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        val httpFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(false)
+            .setConnectTimeoutMs(10_000)
+            .setReadTimeoutMs(15_000)
+            .apply {
+                if (headersMap.isNotEmpty()) setDefaultRequestProperties(headersMap)
+            }
+
+        val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            .setBufferDurationsMs(15_000, 40_000, 1_500, 3_500)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+
+        val exo = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(httpFactory))
+            .setLoadControl(loadControl)
+            .build()
         player = exo
         playerView.player = exo
         exo.setMediaItem(MediaItem.fromUri(streamUrl))

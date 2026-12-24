@@ -12,6 +12,22 @@ class NuvioStore(context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("kyros_nuvio_store", Context.MODE_PRIVATE)
 
+    var debridProvider: DebridProvider
+        get() = when (prefs.getString("debrid_provider", DebridProvider.NONE.name)) {
+            DebridProvider.TORBOX.name -> DebridProvider.TORBOX
+            DebridProvider.REALDEBRID.name -> DebridProvider.REALDEBRID
+            DebridProvider.ALLDEBRID.name -> DebridProvider.ALLDEBRID
+            else -> DebridProvider.NONE
+        }
+        set(value) = prefs.edit().putString("debrid_provider", value.name).apply()
+
+    var debridApiKey: String
+        get() = com.kyros.browser.SecureVaultStore.decrypt(prefs.getString("debrid_key_enc", null))
+        set(value) = prefs.edit().putString(
+            "debrid_key_enc",
+            com.kyros.browser.SecureVaultStore.encrypt(value.trim())
+        ).apply()
+
     fun loadAddons(): MutableList<NuvioAddon> {
         val raw = prefs.getString("addons_json", null)
         if (raw.isNullOrBlank()) {

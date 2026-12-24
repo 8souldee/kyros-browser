@@ -36,7 +36,10 @@ data class NuvioStream(
     val title: String,
     val url: String,
     val externalUrl: String = "",
-    val qualityTag: String = ""
+    val qualityTag: String = "",
+    val infoHash: String = "",
+    val fileIdx: Int? = null,
+    val requestHeaders: Map<String, String> = emptyMap()
 )
 
 data class NuvioWatchEntry(
@@ -51,3 +54,10 @@ data class NuvioWatchEntry(
     val durationMs: Long = 0L,
     val updatedMs: Long = System.currentTimeMillis()
 )
+
+enum class DebridProvider(val label: String) {
+    NONE("None (Direct HTTPS Addons Only)"),
+    TORBOX("TorBox"),
+    REALDEBRID("Real-Debrid"),
+    ALLDEBRID("AllDebrid")
+}

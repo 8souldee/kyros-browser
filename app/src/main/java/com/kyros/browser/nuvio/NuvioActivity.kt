@@ -71,6 +71,8 @@ class NuvioActivity : AppCompatActivity() {
             openDetailDialog(item)
         }
         grid.layoutManager = GridLayoutManager(this, 5)
+        grid.setHasFixedSize(true)
+        grid.setItemViewCacheSize(20)
         grid.adapter = adapter
 
         findViewById<View>(R.id.btnNuvioBack).setOnClickListener { finish() }
@@ -428,7 +430,44 @@ class NuvioActivity : AppCompatActivity() {
                     .show()
             }
             .setPositiveButton("+ Install Addon") { _, _ -> showInstallAddonDialog() }
+            .setNeutralButton("Cloud Debrid") { _, _ -> showDebridConfigDialog() }
             .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showDebridConfigDialog() {
+        val providers = DebridProvider.values()
+        val labels = providers.map { it.label }.toTypedArray()
+        val cur = providers.indexOf(store.debridProvider).coerceAtLeast(0)
+        AlertDialog.Builder(this, R.style.KyrosDialogTheme)
+            .setTitle("Cloud Debrid (No-Torrent Streaming)")
+            .setSingleChoiceItems(labels, cur) { d, which ->
+                val chosen = providers[which]
+                store.debridProvider = chosen
+                d.dismiss()
+                if (chosen != DebridProvider.NONE) {
+                    val keyIn = EditText(this).apply {
+                        hint = "Paste ${chosen.label} API key / token"
+                        setText(store.debridApiKey)
+                        setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+                        setHintTextColor(ContextCompat.getColor(context, R.color.text_muted))
+                        setPadding(dp(18), dp(14), dp(18), dp(14))
+                    }
+                    AlertDialog.Builder(this, R.style.KyrosDialogTheme)
+                        .setTitle("${chosen.label} API Token")
+                        .setMessage("Encrypted locally via Android Keystore. Pulls instant HTTPS video streams from cloud cache with zero P2P torrenting on your TV.")
+                        .setView(keyIn)
+                        .setPositiveButton("Save") { _, _ ->
+                            store.debridApiKey = keyIn.text.toString()
+                            Toast.makeText(this, "${chosen.label} saved", Toast.LENGTH_SHORT).show()
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                } else {
+                    store.debridApiKey = ""
+                }
+            }
+            .setNegativeButton("Cancel", null)
             .show()
     }
 
@@ -488,6 +527,13 @@ class NuvioActivity : AppCompatActivity() {
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
             val v = LayoutInflater.from(parent.context).inflate(R.layout.item_nuvio_poster, parent, false)
+            v.setOnFocusChangeListener { view, hasFocus ->
+                view.animate()
+                    .scaleX(if (hasFocus) 1.045f else 1f)
+                    .scaleY(if (hasFocus) 1.045f else 1f)
+                    .setDuration(130L)
+                    .start()
+            }
             return Holder(v)
         }
 

@@ -146,8 +146,24 @@ class NuvioAddonClient {
                     val s = arr.optJSONObject(i) ?: continue
                     val streamUrl = s.optString("url", "").trim()
                     val extUrl = s.optString("externalUrl", "").trim()
-                    if (streamUrl.isBlank() && extUrl.isBlank()) continue
+                    val infoHash = s.optString("infoHash", "").trim()
+                    val fileIdx = if (s.has("fileIdx") && !s.isNull("fileIdx")) s.optInt("fileIdx") else null
+                    if (streamUrl.isBlank() && extUrl.isBlank() && infoHash.isBlank()) continue
                     if (streamUrl.isNotBlank() && !streamUrl.startsWith("https://", true)) continue
+
+                    val headersMap = mutableMapOf<String, String>()
+                    val reqHeaders = s.optJSONObject("behaviorHints")
+                        ?.optJSONObject("proxyHeaders")
+                        ?.optJSONObject("request")
+                    if (reqHeaders != null) {
+                        val keys = reqHeaders.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            val v = reqHeaders.optString(k, "")
+                            if (k.isNotBlank() && v.isNotBlank()) headersMap[k] = v
+                        }
+                    }
+
                     val rawTitle = s.optString("title", s.optString("description", "Stream"))
                         .replace('\n', ' ')
                         .trim()
@@ -156,10 +172,13 @@ class NuvioAddonClient {
                     results.add(
                         NuvioStream(
                             addonName = nameTag.ifBlank { addon.name },
-                            title = rawTitle.ifBlank { "Playable Stream" },
+                            title = rawTitle.ifBlank { if (infoHash.isNotBlank()) "Cloud Source" else "Playable Stream" },
                             url = streamUrl,
                             externalUrl = extUrl,
-                            qualityTag = quality
+                            qualityTag = quality,
+                            infoHash = infoHash,
+                            fileIdx = fileIdx,
+                            requestHeaders = headersMap
                         )
                     )
                 }
