@@ -81,6 +81,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var speedDialGrid: GridLayout
     private lateinit var recentSection: LinearLayout
     private lateinit var recentRow: LinearLayout
+    private lateinit var tvHomeShieldStatus: TextView
 
     private var webView: WebView? = null
     private var customVideoView: View? = null
@@ -197,6 +198,7 @@ class MainActivity : AppCompatActivity() {
         speedDialGrid = findViewById(R.id.speedDialGrid)
         recentSection = findViewById(R.id.recentSection)
         recentRow = findViewById(R.id.recentRow)
+        tvHomeShieldStatus = findViewById(R.id.tvHomeShieldStatus)
     }
 
     private fun setupToolbarListeners() {
@@ -208,9 +210,11 @@ class MainActivity : AppCompatActivity() {
         val settings = findViewById<View>(R.id.btnSettings)
         val heroQr = findViewById<View>(R.id.btnHeroQr)
         val heroGo = findViewById<View>(R.id.btnHeroGo)
+        val homeShield = findViewById<View>(R.id.btnHomeShieldBadge)
 
-        listOf(back, fwd, reload, home, btnCursor, btnShields, btnTabs, more, settings, heroQr, heroGo)
+        listOf(back, fwd, reload, home, btnCursor, btnShields, btnTabs, more, settings, heroQr, heroGo, homeShield)
             .forEach { attachFocusMotion(it, 1.045f) }
+        homeShield.setOnClickListener { clickFx(it); openSettings(SettingsActivity.SECTION_SHIELDS) }
 
         back.setOnClickListener { clickFx(it); navigateBack() }
         fwd.setOnClickListener {
@@ -391,7 +395,7 @@ class MainActivity : AppCompatActivity() {
                 domStorageEnabled = true
                 databaseEnabled = false
                 offscreenPreRaster = false
-                setSupportMultipleWindows(false)
+                setSupportMultipleWindows(true)
                 javaScriptCanOpenWindowsAutomatically = false
                 allowFileAccess = false
                 allowContentAccess = false
@@ -610,6 +614,54 @@ class MainActivity : AppCompatActivity() {
         override fun onHideCustomView() {
             exitFullscreenVideo()
         }
+
+        override fun onCreateWindow(
+            view: WebView?,
+            isDialog: Boolean,
+            isUserGesture: Boolean,
+            resultMsg: android.os.Message?
+        ): Boolean {
+            if (!isUserGesture) {
+                shieldEngine.currentPageBlocked.incrementAndGet()
+                shieldEngine.totalBlocked.incrementAndGet()
+                throttledBadgeRefresh()
+                return false
+            }
+            val hit = view?.hitTestResult
+            val targetUrl = hit?.extra
+            val isAnchor = hit?.type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                hit?.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+            if (shieldEngine.blockPopupsEnabled) {
+                if (!isAnchor || targetUrl.isNullOrBlank()) {
+                    // Pure JS window.open() or invisible overlay trap — drop silently
+                    shieldEngine.currentPageBlocked.incrementAndGet()
+                    shieldEngine.totalBlocked.incrementAndGet()
+                    throttledBadgeRefresh()
+                    return false
+                }
+                if (!shieldEngine.isAllowedNavigationScheme(targetUrl) ||
+                    shieldEngine.shouldBlockNavigation(targetUrl, currentPageUrl, isRedirect = true)
+                ) {
+                    throttledBadgeRefresh()
+                    return false
+                }
+                val curHost = ShieldEngine.extractHost(currentPageUrl)
+                val tgtHost = ShieldEngine.extractHost(targetUrl)
+                if (curHost != null && tgtHost != null && !ShieldEngine.isSameSite(curHost, tgtHost)) {
+                    // Cross-site target=_blank popunder on streaming sites — drop unless user explicitly navigated
+                    shieldEngine.currentPageBlocked.incrementAndGet()
+                    shieldEngine.totalBlocked.incrementAndGet()
+                    throttledBadgeRefresh()
+                    return false
+                }
+                view.loadUrl(shieldEngine.sanitizeNavigationUrl(targetUrl))
+                return false
+            }
+            if (isAnchor && !targetUrl.isNullOrBlank() && shieldEngine.isAllowedNavigationScheme(targetUrl)) {
+                view.loadUrl(shieldEngine.sanitizeNavigationUrl(targetUrl))
+            }
+            return false
+        }
     }
 
     private fun exitFullscreenVideo() {
@@ -724,6 +776,8 @@ class MainActivity : AppCompatActivity() {
         homeDashboard.visibility = View.VISIBLE
         urlBar.setText("")
         homeSearchBar.setText("")
+        val engine = SearchEngines.byId(prefs.searchEngineId)
+        homeSearchBar.hint = "Search ${engine.label} or enter an address…"
         updateOmniboxIcon(TabSnapshot.HOME_URL)
         renderRecentStrip()
         updateShieldBadge()
@@ -760,6 +814,12 @@ class MainActivity : AppCompatActivity() {
             tvShieldCount.text = shieldEngine.currentPageBlocked.get().toString()
         } else {
             tvShieldCount.visibility = View.GONE
+        }
+        val total = shieldEngine.totalBlocked.get()
+        tvHomeShieldStatus.text = if (shieldEngine.shieldsEnabled) {
+            "${shieldEngine.shieldLevel.label}  ·  $total blocked"
+        } else {
+            "Shields paused"
         }
     }
 
@@ -1157,12 +1217,21 @@ class MainActivity : AppCompatActivity() {
         }
         val out = vaultManager.buildOfflineArchiveFile(wv.title ?: "page")
         wv.saveWebArchive(out.absolutePath, false) { saved ->
-            mainHandler.post {
-                Toast.makeText(
-                    this,
-                    if (saved != null) "Saved offline to Cloud Vault" else "Failed to save archive",
-                    Toast.LENGTH_SHORT
-                ).show()
+            if (saved != null && vaultManager.isCloudConfigured() && prefs.autoCloudSync) {
+                ioExecutor.execute {
+                    val res = vaultManager.uploadFileToWebDav(out)
+                    mainHandler.post {
+                        Toast.makeText(this, res.message, Toast.LENGTH_LONG).show()
+                    }
+                }
+            } else {
+                mainHandler.post {
+                    Toast.makeText(
+                        this,
+                        if (saved != null) "Saved offline to Device Vault" else "Failed to save archive",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
         }
     }

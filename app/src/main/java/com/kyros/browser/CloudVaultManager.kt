@@ -81,6 +81,62 @@ class CloudVaultManager(
         return File(vaultDir, "$safeName.mht")
     }
 
+    fun isCloudConfigured(): Boolean =
+        prefs.webDavUrl.startsWith("https://", ignoreCase = true) && prefs.webDavUser.isNotBlank()
+
+    fun testWebDavConnection(): SyncResult {
+        val baseUrl = prefs.webDavUrl.trimEnd('/')
+        if (!baseUrl.startsWith("https://", ignoreCase = true)) {
+            return SyncResult(false, "Cloud URL must start with https://")
+        }
+        return try {
+            val conn = (URL("$baseUrl/").openConnection() as HttpURLConnection).apply {
+                requestMethod = "PROPFIND"
+                instanceFollowRedirects = false
+                connectTimeout = 8000
+                readTimeout = 12000
+                applyAuth(this)
+                setRequestProperty("Depth", "0")
+            }
+            var code = conn.responseCode
+            conn.disconnect()
+            if (code == 404) {
+                val mk = (URL("$baseUrl/").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "MKCOL"
+                    instanceFollowRedirects = false
+                    connectTimeout = 8000
+                    readTimeout = 12000
+                    applyAuth(this)
+                }
+                code = mk.responseCode
+                mk.disconnect()
+            }
+            when (code) {
+                in 200..299 -> SyncResult(true, "Connected to Cloud Vault (HTTP $code)")
+                401, 403 -> SyncResult(false, "Authentication failed (HTTP $code) — check username or app password")
+                else -> SyncResult(false, "Cloud returned HTTP $code")
+            }
+        } catch (e: Exception) {
+            SyncResult(false, "Connection error: ${e.message ?: "Failed"}")
+        }
+    }
+
+    fun syncAllToWebDav(bookmarks: List<Bookmark>): SyncResult {
+        if (!isCloudConfigured()) {
+            return SyncResult(false, "Connect a free Cloud provider first.")
+        }
+        exportBookmarksBackup(bookmarks)
+        val files = listLocalFiles()
+        var uploaded = 0
+        for (vf in files) {
+            val res = uploadFileToWebDav(vf.file)
+            if (!res.success) return res
+            uploaded++
+        }
+        prefs.lastCloudSyncMs = System.currentTimeMillis()
+        return SyncResult(true, "Synced $uploaded file(s) (${formatBytes(usedBytes())}) to Cloud.")
+    }
+
     fun uploadFileToWebDav(file: File): SyncResult {
         val baseUrl = prefs.webDavUrl.trimEnd('/')
         if (!baseUrl.startsWith("https://", ignoreCase = true)) {

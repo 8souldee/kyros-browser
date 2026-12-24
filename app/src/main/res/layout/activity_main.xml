@@ -263,26 +263,53 @@
                     android:paddingTop="28dp"
                     android:paddingBottom="28dp">
 
-                    <!-- Quiet Brand Header & Ambient Clock -->
+                    <!-- Quiet Brand Header, Protection Pill & Clock -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
+                        <ImageView
+                            android:layout_width="40dp"
+                            android:layout_height="40dp"
+                            android:contentDescription="Kyros emblem"
+                            android:src="@drawable/kyros_mark" />
+
                         <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
+                            android:id="@+id/btnHomeShieldBadge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="34dp"
+                            android:layout_marginStart="16dp"
+                            android:background="@drawable/bg_shield_pill"
+                            android:clickable="true"
+                            android:focusable="true"
                             android:gravity="center_vertical"
-                            android:orientation="horizontal">
+                            android:orientation="horizontal"
+                            android:paddingHorizontal="12dp">
 
                             <ImageView
-                                android:layout_width="36dp"
-                                android:layout_height="36dp"
-                                android:contentDescription="Kyros emblem"
-                                android:src="@drawable/kyros_mark" />
+                                android:layout_width="14dp"
+                                android:layout_height="14dp"
+                                android:contentDescription="Shield status"
+                                android:src="@drawable/ic_shield_check"
+                                app:tint="@color/accent_ice" />
+
+                            <TextView
+                                android:id="@+id/tvHomeShieldStatus"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="7dp"
+                                android:fontFamily="@font/plus_jakarta_medium"
+                                android:text="Protected  ·  0 blocked"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="11.5sp" />
                         </LinearLayout>
+
+                        <Space
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1" />
 
                         <LinearLayout
                             android:layout_width="wrap_content"
@@ -310,120 +337,128 @@
                         </LinearLayout>
                     </LinearLayout>
 
-                    <!-- Hero Search Capsule -->
+                    <!-- Centered Editorial Stage (keeps proportions crisp on 1080p/4K TVs) -->
                     <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="56dp"
-                        android:layout_marginTop="42dp"
-                        android:background="@drawable/bg_hero_search"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:paddingStart="22dp"
-                        android:paddingEnd="8dp">
-
-                        <ImageView
-                            android:layout_width="20dp"
-                            android:layout_height="20dp"
-                            android:contentDescription="Search icon"
-                            android:src="@drawable/ic_search"
-                            app:tint="@color/text_muted" />
-
-                        <EditText
-                            android:id="@+id/homeSearchBar"
-                            android:layout_width="0dp"
-                            android:layout_height="match_parent"
-                            android:layout_marginHorizontal="14dp"
-                            android:layout_weight="1"
-                            android:background="@android:color/transparent"
-                            android:focusable="true"
-                            android:focusableInTouchMode="true"
-                            android:fontFamily="@font/plus_jakarta_regular"
-                            android:hint="@string/hero_search_hint"
-                            android:imeOptions="actionGo|flagNoExtractUi"
-                            android:inputType="textUri"
-                            android:maxLines="1"
-                            android:singleLine="true"
-                            android:textColor="@color/text_primary"
-                            android:textColorHint="@color/text_muted"
-                            android:textSize="15sp" />
-
-                        <ImageButton
-                            android:id="@+id/btnHeroQr"
-                            android:layout_width="40dp"
-                            android:layout_height="40dp"
-                            android:background="@drawable/bg_icon_button"
-                            android:contentDescription="Send link from phone"
-                            android:focusable="true"
-                            android:padding="10dp"
-                            android:scaleType="centerInside"
-                            android:src="@drawable/ic_qr"
-                            app:tint="@color/text_secondary" />
-
-                        <ImageButton
-                            android:id="@+id/btnHeroGo"
-                            android:layout_width="40dp"
-                            android:layout_height="40dp"
-                            android:layout_marginStart="6dp"
-                            android:background="@drawable/bg_accent_button"
-                            android:contentDescription="Go"
-                            android:focusable="true"
-                            android:padding="10dp"
-                            android:scaleType="centerInside"
-                            android:src="@drawable/ic_arrow_forward"
-                            app:tint="@color/text_on_accent" />
-                    </LinearLayout>
-
-                    <!-- Calm 4-Column Quick Launch Grid -->
-                    <TextView
-                        android:layout_width="match_parent"
+                        android:layout_width="780dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="40dp"
-                        android:layout_marginBottom="14dp"
-                        android:fontFamily="@font/plus_jakarta_semibold"
-                        android:letterSpacing="0.16"
-                        android:text="@string/quick_launch_label"
-                        android:textColor="@color/text_muted"
-                        android:textSize="10sp" />
+                        android:layout_gravity="center_horizontal"
+                        android:layout_marginTop="34dp"
+                        android:orientation="vertical">
 
-                    <GridLayout
-                        android:id="@+id/speedDialGrid"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:alignmentMode="alignMargins"
-                        android:columnCount="4"
-                        android:useDefaultMargins="false" />
+                        <!-- Hero Search Capsule -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="56dp"
+                            android:background="@drawable/bg_hero_search"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingStart="22dp"
+                            android:paddingEnd="8dp">
 
-                    <!-- Optional Quiet Recent Strip (only visible when history exists) -->
-                    <LinearLayout
-                        android:id="@+id/recentSection"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="30dp"
-                        android:orientation="vertical"
-                        android:visibility="gone">
+                            <ImageView
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:contentDescription="Search icon"
+                                android:src="@drawable/ic_search"
+                                app:tint="@color/text_muted" />
 
+                            <EditText
+                                android:id="@+id/homeSearchBar"
+                                android:layout_width="0dp"
+                                android:layout_height="match_parent"
+                                android:layout_marginHorizontal="14dp"
+                                android:layout_weight="1"
+                                android:background="@android:color/transparent"
+                                android:focusable="true"
+                                android:focusableInTouchMode="true"
+                                android:fontFamily="@font/plus_jakarta_regular"
+                                android:hint="@string/hero_search_hint"
+                                android:imeOptions="actionGo|flagNoExtractUi"
+                                android:inputType="textUri"
+                                android:maxLines="1"
+                                android:singleLine="true"
+                                android:textColor="@color/text_primary"
+                                android:textColorHint="@color/text_muted"
+                                android:textSize="15sp" />
+
+                            <ImageButton
+                                android:id="@+id/btnHeroQr"
+                                android:layout_width="40dp"
+                                android:layout_height="40dp"
+                                android:background="@drawable/bg_icon_button"
+                                android:contentDescription="Send link from phone"
+                                android:focusable="true"
+                                android:padding="10dp"
+                                android:scaleType="centerInside"
+                                android:src="@drawable/ic_qr"
+                                app:tint="@color/text_secondary" />
+
+                            <ImageButton
+                                android:id="@+id/btnHeroGo"
+                                android:layout_width="40dp"
+                                android:layout_height="40dp"
+                                android:layout_marginStart="6dp"
+                                android:background="@drawable/bg_accent_button"
+                                android:contentDescription="Go"
+                                android:focusable="true"
+                                android:padding="10dp"
+                                android:scaleType="centerInside"
+                                android:src="@drawable/ic_arrow_forward"
+                                app:tint="@color/text_on_accent" />
+                        </LinearLayout>
+
+                        <!-- Calm 4-Column Quick Launch Grid -->
                         <TextView
-                            android:layout_width="wrap_content"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginBottom="10dp"
+                            android:layout_marginTop="34dp"
+                            android:layout_marginBottom="12dp"
                             android:fontFamily="@font/plus_jakarta_semibold"
                             android:letterSpacing="0.16"
-                            android:text="@string/recent_label"
+                            android:text="@string/quick_launch_label"
                             android:textColor="@color/text_muted"
                             android:textSize="10sp" />
 
-                        <HorizontalScrollView
+                        <GridLayout
+                            android:id="@+id/speedDialGrid"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:overScrollMode="never"
-                            android:scrollbars="none">
+                            android:alignmentMode="alignMargins"
+                            android:columnCount="4"
+                            android:useDefaultMargins="false" />
 
-                            <LinearLayout
-                                android:id="@+id/recentRow"
+                        <!-- Optional Quiet Recent Strip (only visible when history exists) -->
+                        <LinearLayout
+                            android:id="@+id/recentSection"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="26dp"
+                            android:orientation="vertical"
+                            android:visibility="gone">
+
+                            <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:orientation="horizontal" />
-                        </HorizontalScrollView>
+                                android:layout_marginBottom="10dp"
+                                android:fontFamily="@font/plus_jakarta_semibold"
+                                android:letterSpacing="0.16"
+                                android:text="@string/recent_label"
+                                android:textColor="@color/text_muted"
+                                android:textSize="10sp" />
+
+                            <HorizontalScrollView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:overScrollMode="never"
+                                android:scrollbars="none">
+
+                                <LinearLayout
+                                    android:id="@+id/recentRow"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:orientation="horizontal" />
+                            </HorizontalScrollView>
+                        </LinearLayout>
                     </LinearLayout>
 
                     <!-- Spacer to anchor quiet bottom remote hint -->

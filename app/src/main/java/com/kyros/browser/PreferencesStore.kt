@@ -182,6 +182,14 @@ class PreferencesStore(context: Context) {
         get() = SecureVaultStore.decrypt(prefs.getString("webdav_pass_enc", null))
         set(value) = prefs.edit().putString("webdav_pass_enc", SecureVaultStore.encrypt(value)).apply()
 
+    var autoCloudSync: Boolean
+        get() = prefs.getBoolean("auto_cloud_sync", true)
+        set(value) = prefs.edit().putBoolean("auto_cloud_sync", value).apply()
+
+    var lastCloudSyncMs: Long
+        get() = prefs.getLong("last_cloud_sync_ms", 0L)
+        set(value) = prefs.edit().putLong("last_cloud_sync_ms", value).apply()
+
     var customBlocklistUrl: String
         get() = prefs.getString("custom_blocklist_url", "https://small.oisd.nl/domainswild2") ?: ""
         set(value) = prefs.edit().putString("custom_blocklist_url", value.trim()).apply()

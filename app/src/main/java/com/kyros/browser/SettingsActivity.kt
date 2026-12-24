@@ -718,7 +718,91 @@ class SettingsActivity : AppCompatActivity() {
     // ─── 7. Cloud Vault ───────────────────────────────────────────────────────────
 
     private fun renderCloudVault() {
-        addSectionLabel("STORAGE QUOTA")
+        addSectionLabel("CLOUD STORAGE SYNC (FREE 5–10 GB)")
+        val cCard = createCard()
+        val configured = cloudVault.isCloudConfigured()
+        val lastSyncText = if (prefs.lastCloudSyncMs > 0L) {
+            "Last sync: " + SimpleDateFormat("MMM d, HH:mm", Locale.US).format(Date(prefs.lastCloudSyncMs))
+        } else {
+            "Not synced yet"
+        }
+        addNavigationRow(
+            cCard,
+            if (configured) "Cloud provider connected" else "Connect free Cloud storage",
+            if (configured) "${prefs.webDavUrl}  ·  $lastSyncText" else "Tap to pick Koofr (10 GB free), Yandex (5 GB), Nextcloud, or Custom WebDAV"
+        ) { showCloudProviderPicker() }
+
+        addDivider(cCard)
+        addSwitchRow(
+            cCard,
+            "Auto-sync offline pages to Cloud",
+            "Automatically uploads saved snapshots and bookmarks when Cloud is connected",
+            prefs.autoCloudSync
+        ) { prefs.autoCloudSync = it }
+
+        addDivider(cCard)
+        addNavigationRow(
+            cCard,
+            "Sync Vault to Cloud now",
+            "Uploads bookmarks and all saved offline pages over HTTPS"
+        ) {
+            if (!cloudVault.isCloudConfigured()) {
+                Toast.makeText(this, "Connect a Cloud provider first", Toast.LENGTH_SHORT).show()
+                showCloudProviderPicker()
+                return@addNavigationRow
+            }
+            Toast.makeText(this, "Syncing Vault to Cloud…", Toast.LENGTH_SHORT).show()
+            ioExecutor.execute {
+                val res = cloudVault.syncAllToWebDav(prefs.loadBookmarks())
+                runOnUiThread {
+                    Toast.makeText(this, res.message, Toast.LENGTH_LONG).show()
+                    renderActiveSection()
+                }
+            }
+        }
+
+        addDivider(cCard)
+        addNavigationRow(
+            cCard,
+            "Restore bookmarks from Cloud",
+            "Downloads bookmarks-backup.json from your Cloud Vault"
+        ) {
+            if (!cloudVault.isCloudConfigured()) {
+                Toast.makeText(this, "Connect a Cloud provider first", Toast.LENGTH_SHORT).show()
+                return@addNavigationRow
+            }
+            Toast.makeText(this, "Restoring from Cloud…", Toast.LENGTH_SHORT).show()
+            ioExecutor.execute {
+                val (res, restored) = cloudVault.pullBookmarksFromWebDav()
+                runOnUiThread {
+                    if (res.success && !restored.isNullOrEmpty()) {
+                        prefs.saveBookmarks(restored)
+                    }
+                    Toast.makeText(this, res.message, Toast.LENGTH_LONG).show()
+                    renderActiveSection()
+                }
+            }
+        }
+
+        if (configured) {
+            addDivider(cCard)
+            addNavigationRow(
+                cCard,
+                "Test Cloud connection",
+                "Verifies HTTPS login and folder permissions"
+            ) {
+                Toast.makeText(this, "Testing Cloud connection…", Toast.LENGTH_SHORT).show()
+                ioExecutor.execute {
+                    val res = cloudVault.testWebDavConnection()
+                    runOnUiThread {
+                        Toast.makeText(this, res.message, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+        detailContainer.addView(cCard)
+
+        addSectionLabel("DEVICE VAULT (LOCAL OFFLINE STORAGE)")
         val qCard = createCard()
         val usedBytes = cloudVault.usedBytes()
         val quotaMb = prefs.cloudQuotaMb
@@ -726,7 +810,7 @@ class SettingsActivity : AppCompatActivity() {
         val pct = ((usedMb / quotaMb) * 100.0).toInt().coerceIn(0, 100)
         addMeterRow(
             qCard,
-            "Offline Vault space",
+            "Local offline cache cap",
             String.format(Locale.US, "%.1f MB used of %d MB", usedMb, quotaMb),
             pct,
             actionLabel = if (quotaMb >= 1024) "Set 500 MB" else "Set 1 GB"
@@ -734,47 +818,42 @@ class SettingsActivity : AppCompatActivity() {
             prefs.cloudQuotaMb = if (quotaMb >= 1024) 512 else 1024
             renderActiveSection()
         }
-        detailContainer.addView(qCard)
-
-        addSectionLabel("SAVED SNAPSHOTS & SYNC")
-        val vCard = createCard()
+        addDivider(qCard)
         val files = cloudVault.listLocalFiles()
         addNavigationRow(
-            vCard,
+            qCard,
             "Browse saved offline pages",
-            "${files.size} local file(s) stored securely inside app vault"
+            "${files.size} local file(s) stored in app vault"
         ) { showVaultFilesDialog(files) }
-        addDivider(vCard)
-        val syncState = if (prefs.webDavUrl.isNotBlank()) prefs.webDavUrl else "Not configured (local vault only)"
-        addNavigationRow(
-            vCard,
-            "HTTPS WebDAV sync",
-            "$syncState  ·  Credentials encrypted via Android Keystore"
-        ) { showWebDavDialog() }
-        addDivider(vCard)
-        addNavigationRow(
-            vCard,
-            "Backup bookmarks to vault",
-            "Writes bookmarks-backup.json inside your private vault"
-        ) {
-            ioExecutor.execute {
-                val ok = try {
-                    cloudVault.exportBookmarksBackup(prefs.loadBookmarks())
-                    true
-                } catch (_: Exception) {
-                    false
-                }
-                runOnUiThread {
-                    Toast.makeText(
-                        this,
-                        if (ok) "Bookmarks backed up" else "Vault backup failed",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    renderActiveSection()
-                }
+        detailContainer.addView(qCard)
+    }
+
+    private fun showCloudProviderPicker() {
+        val providers = arrayOf(
+            "Koofr  (10 GB Free · Recommended)",
+            "Yandex Disk  (5 GB Free)",
+            "Nextcloud / OwnCloud  (Self-hosted or Free tier)",
+            "Custom HTTPS WebDAV"
+        )
+        val presetUrls = arrayOf(
+            "https://app.koofr.net/dav/Koofr/Kyros",
+            "https://webdav.yandex.com/Kyros",
+            "https://your-nextcloud-host/remote.php/dav/files/USERNAME/Kyros",
+            prefs.webDavUrl.ifBlank { "https://" }
+        )
+        val hints = arrayOf(
+            "In Koofr: Account Settings → Password → App Passwords → Generate.",
+            "In Yandex ID: Security → App passwords → WebDAV.",
+            "Use your Nextcloud app password and full WebDAV folder URL.",
+            "Enter any HTTPS WebDAV endpoint URL and credentials."
+        )
+        AlertDialog.Builder(this, R.style.KyrosDialogTheme)
+            .setTitle("Choose Cloud Provider")
+            .setItems(providers) { _, which ->
+                showWebDavDialog(presetUrl = presetUrls[which], guideNote = hints[which])
             }
-        }
-        detailContainer.addView(vCard)
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     // ─── 8. About Kyros ───────────────────────────────────────────────────────────
@@ -949,21 +1028,24 @@ class SettingsActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showWebDavDialog() {
+    private fun showWebDavDialog(
+        presetUrl: String = prefs.webDavUrl,
+        guideNote: String = "Only HTTPS URLs are permitted. Credentials are encrypted via Android Keystore AES-256-GCM."
+    ) {
         val urlInput = EditText(this).apply {
-            hint = "https://your-server.example/dav/kyros"
-            setText(prefs.webDavUrl)
+            hint = "https://app.koofr.net/dav/Koofr/Kyros"
+            setText(presetUrl.ifBlank { prefs.webDavUrl })
             setTextColor(ContextCompat.getColor(context, R.color.text_primary))
             setHintTextColor(ContextCompat.getColor(context, R.color.text_muted))
         }
         val userInput = EditText(this).apply {
-            hint = "Username"
+            hint = "Email / Username"
             setText(prefs.webDavUser)
             setTextColor(ContextCompat.getColor(context, R.color.text_primary))
             setHintTextColor(ContextCompat.getColor(context, R.color.text_muted))
         }
         val passInput = EditText(this).apply {
-            hint = "Password / app token"
+            hint = "App password"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setText(prefs.webDavPassword)
             setTextColor(ContextCompat.getColor(context, R.color.text_primary))
@@ -977,10 +1059,10 @@ class SettingsActivity : AppCompatActivity() {
             addView(passInput)
         }
         AlertDialog.Builder(this, R.style.KyrosDialogTheme)
-            .setTitle("HTTPS WebDAV Sync")
-            .setMessage("Only HTTPS URLs are permitted. Credentials are stored using Android Keystore AES-256-GCM encryption.")
+            .setTitle("Cloud Sync Credentials")
+            .setMessage(guideNote)
             .setView(box)
-            .setPositiveButton("Save") { _, _ ->
+            .setPositiveButton("Save & Test") { _, _ ->
                 val raw = urlInput.text.toString().trim()
                 if (raw.isNotEmpty() && !raw.startsWith("https://", ignoreCase = true)) {
                     Toast.makeText(this, "Only https:// URLs are allowed", Toast.LENGTH_LONG).show()
@@ -989,10 +1071,17 @@ class SettingsActivity : AppCompatActivity() {
                 prefs.webDavUrl = raw
                 prefs.webDavUser = userInput.text.toString()
                 prefs.webDavPassword = passInput.text.toString()
-                Toast.makeText(this, "WebDAV settings saved securely", Toast.LENGTH_SHORT).show()
                 renderActiveSection()
+                if (cloudVault.isCloudConfigured()) {
+                    ioExecutor.execute {
+                        val res = cloudVault.testWebDavConnection()
+                        runOnUiThread {
+                            Toast.makeText(this, res.message, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
             }
-            .setNeutralButton("Clear") { _, _ ->
+            .setNeutralButton("Disconnect") { _, _ ->
                 prefs.webDavUrl = ""
                 prefs.webDavUser = ""
                 prefs.webDavPassword = ""

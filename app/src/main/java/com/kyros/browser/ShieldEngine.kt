@@ -226,10 +226,11 @@ class ShieldEngine(
             return true
         }
 
-        // Aggressive mode: block third-party tracking scripts and unknown third-party iframes
+        // Aggressive mode: block third-party tracking scripts and ad/tracker iframes, while allowing video embed players
         if (shieldLevel == ShieldLevel.AGGRESSIVE && isThirdParty) {
             val isScriptOrBeacon = AGGRESSIVE_3P_PATTERNS.any { lowerUrl.contains(it) }
-            val isUnknownThirdPartyFrame = isSubFrame && !isTrustedCdnHost(reqHost)
+            val isVideoEmbed = isSubFrame && VIDEO_EMBED_HINTS.any { lowerUrl.contains(it) || reqHost.contains(it) }
+            val isUnknownThirdPartyFrame = isSubFrame && !isTrustedCdnHost(reqHost) && !isVideoEmbed
             if (isScriptOrBeacon || isUnknownThirdPartyFrame) {
                 recordBlock()
                 return true
@@ -443,15 +444,27 @@ class ShieldEngine(
               }
               if (!window.__kyrosAdSweep) {
                 window.__kyrosAdSweep = 1;
-                var q = 'ins.adsbygoogle,[id^="google_ads_"],[id^="div-gpt-ad"],.ad-sticky,.sticky-ad,.popup-overlay-ad,iframe[src*="doubleclick.net"],iframe[src*="adsterra"],iframe[src*="exoclick"]';
-                var runs = 0;
-                var iv = setInterval(function(){
+                var q = 'ins.adsbygoogle,[id^="google_ads_"],[id^="div-gpt-ad"],.ad-sticky,.sticky-ad,.popup-overlay-ad,iframe[src*="doubleclick.net"],iframe[src*="adsterra"],iframe[src*="exoclick"],iframe[src*="popads"],iframe[src*="monetag"],iframe[src*="hilltopads"],iframe[src*="clickadu"],iframe[src*="magsrv"],iframe[src*="tsyndicate"],iframe[src*="realsrv"],iframe[src*="highperformanceformat"],iframe[src*="profitableratecpm"]';
+                function sweep(){
                   try {
                     var list = document.querySelectorAll(q);
                     for (var i = 0; i < list.length; i++) { list[i].remove(); }
                   } catch(e){}
-                  if (++runs >= 8) clearInterval(iv);
-                }, 2000);
+                }
+                sweep();
+                var runs = 0;
+                var iv = setInterval(function(){
+                  sweep();
+                  if (++runs >= 12) clearInterval(iv);
+                }, 1500);
+                try {
+                  if (window.MutationObserver && document.documentElement) {
+                    var timer = null;
+                    new MutationObserver(function(){
+                      if (!timer) timer = setTimeout(function(){ timer = null; sweep(); }, 350);
+                    }).observe(document.documentElement, {childList: true, subtree: true});
+                  }
+                } catch(e){}
               }
             })();
         """.trimIndent()
@@ -473,10 +486,11 @@ class ShieldEngine(
         sb.append("try{Object.defineProperty(navigator,'doNotTrack',{get:function(){return '1';},configurable:true});}catch(e){}")
 
         if (blockPopups) {
-            sb.append("try{window.open=function(){return null;};}catch(e){}")
-            sb.append("try{['atOptions','_pop','popns','BetterJsPop','aclib','popunder'].forEach(function(k){try{Object.defineProperty(window,k,{get:function(){return undefined;},set:function(){},configurable:false});}catch(e){}});}catch(e){}")
+            sb.append("try{var noop=function(){return null;};window.open=noop;if(window.top&&window.top!==window)try{window.top.open=noop;}catch(e){}}catch(e){}")
+            sb.append("try{['atOptions','_pop','popns','BetterJsPop','aclib','popunder','popMagic','p_pop'].forEach(function(k){try{Object.defineProperty(window,k,{get:function(){return undefined;},set:function(){},configurable:false});}catch(e){}});}catch(e){}")
             sb.append("try{var oc=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){try{if(this.target==='_blank'&&this.href&&location.hostname&&this.hostname!==location.hostname){return;}}catch(e){}return oc.apply(this,arguments);};}catch(e){}")
-            sb.append("try{var h=(location.hostname||'').toLowerCase();var skipOv=h.indexOf('youtube.com')!==-1||h.indexOf('dailymotion.com')!==-1||h.indexOf('vimeo.com')!==-1||h.indexOf('twitch.tv')!==-1;if(!skipOv){function cleanOverlays(){try{var els=document.querySelectorAll('body > div, body > a, body > section');var vw=window.innerWidth||800,vh=window.innerHeight||600;for(var i=0;i<els.length&&i<40;i++){var el=els[i];if(el.querySelector('video,iframe,input,button'))continue;var cs=getComputedStyle(el);if((cs.position==='fixed'||cs.position==='absolute')&&parseInt(cs.zIndex||'0',10)>=50){var r=el.getBoundingClientRect();var huge=r.width>vw*0.65&&r.height>vh*0.65;var invis=parseFloat(cs.opacity||'1')<0.12||cs.backgroundColor==='rgba(0, 0, 0, 0)'||cs.backgroundColor==='transparent';if(huge&&invis&&cs.pointerEvents!=='none'){el.style.setProperty('display','none','important');el.style.setProperty('pointer-events','none','important');}}}}catch(e){}}var n=0;var t=setInterval(function(){cleanOverlays();if(++n>=3)clearInterval(t);},2000);cleanOverlays();}}catch(e){}")
+            sb.append("try{var od=HTMLAnchorElement.prototype.dispatchEvent;HTMLAnchorElement.prototype.dispatchEvent=function(ev){try{if(ev&&ev.type==='click'&&this.target==='_blank'&&this.href&&location.hostname&&this.hostname!==location.hostname){return false;}}catch(e){}return od.apply(this,arguments);};}catch(e){}")
+            sb.append("try{var h=(location.hostname||'').toLowerCase();var skipOv=h.indexOf('youtube.com')!==-1||h.indexOf('dailymotion.com')!==-1||h.indexOf('vimeo.com')!==-1||h.indexOf('twitch.tv')!==-1;if(!skipOv){function cleanOverlays(){try{var els=document.querySelectorAll('body > div, body > a, body > section, body > aside');var vw=window.innerWidth||800,vh=window.innerHeight||600;for(var i=0;i<els.length&&i<45;i++){var el=els[i];if(el.querySelector('video,iframe,input,button'))continue;var cs=getComputedStyle(el);if((cs.position==='fixed'||cs.position==='absolute')&&parseInt(cs.zIndex||'0',10)>=50){var r=el.getBoundingClientRect();var huge=r.width>vw*0.65&&r.height>vh*0.65;var invis=parseFloat(cs.opacity||'1')<0.15||cs.backgroundColor==='rgba(0, 0, 0, 0)'||cs.backgroundColor==='transparent';if(huge&&invis&&cs.pointerEvents!=='none'){el.style.setProperty('display','none','important');el.style.setProperty('pointer-events','none','important');}}}}catch(e){}}var n=0;var t=setInterval(function(){cleanOverlays();if(++n>=6)clearInterval(t);},1800);cleanOverlays();}}catch(e){}")
         }
         if (blockAllCookies) {
             sb.append("try{Object.defineProperty(document,'cookie',{get:function(){return '';},set:function(){return '';},configurable:true});}catch(e){}")
@@ -491,12 +505,16 @@ class ShieldEngine(
     }
 
     /**
-     * Smooth Hardware Video Boost (H.264 prefer + GPU relief) for budget 2021 Android 11 TVs.
+     * Smooth Hardware Video Boost for budget 2021 Android 11 TVs:
+     * Rejects software-only AV1 globally, and avoids VP8/VP9 on YouTube/Dailymotion where H.264 HW decode is guaranteed.
+     * Preserves VP8/VP9 on general streaming embeds so video players never report unsupported formats.
      */
     fun buildSmoothVideoScript(): String = """
         (function(){
           if(window.__kyrosSmoothVideo)return;window.__kyrosSmoothVideo=1;
-          var HEAVY_CODECS=/(av01|vp0?9|vp8)/i;
+          var host=(location.hostname||'').toLowerCase();
+          var isMajor=(host.indexOf('youtube.com')!==-1||host.indexOf('dailymotion.com')!==-1);
+          var HEAVY_CODECS=isMajor?/(av01|vp0?9|vp8)/i:/(av01)/i;
           try{
             if(window.MediaSource&&MediaSource.isTypeSupported){
               var origIsType=MediaSource.isTypeSupported.bind(MediaSource);
@@ -709,7 +727,6 @@ class ShieldEngine(
         )
 
         private val AGGRESSIVE_3P_PATTERNS = listOf(
-            ".js?",
             "/tag.js",
             "/gtm.js",
             "/fbevents.js",
@@ -724,6 +741,24 @@ class ShieldEngine(
             "/rtb",
             "/sync?",
             "/match?"
+        )
+
+        private val VIDEO_EMBED_HINTS = listOf(
+            "/embed",
+            "/player",
+            "/e/",
+            "/v/",
+            "vid",
+            "stream",
+            "filemoon",
+            "megacloud",
+            "upcloud",
+            "rabbitstream",
+            "dokicloud",
+            "mcloud",
+            "jwplayer",
+            "videojs",
+            "hls"
         )
 
         private val TRUSTED_CDNS = setOf(
