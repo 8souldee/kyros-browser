@@ -85,7 +85,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
                 android:fontFamily="@font/plus_jakarta_medium"
-                android:text="Kyros  ·  v1.2.3"
+                android:text="Kyros  ·  v1.2.4"
                 android:textColor="@color/text_muted"
                 android:textSize="11sp" />
         </LinearLayout>

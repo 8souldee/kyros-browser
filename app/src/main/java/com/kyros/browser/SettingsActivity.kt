@@ -341,6 +341,21 @@ class SettingsActivity : AppCompatActivity() {
     // ─── 2. Privacy & Shields (All 10 exact requested controls) ───────────────────
 
     private fun renderShields() {
+        addSectionLabel("SECURITY & ENCRYPTION STATUS")
+        val statusCard = createCard()
+        val activeDefenses = listOfNotNull(
+            if (prefs.safeBrowsingEnabled) "Safe Browsing" else null,
+            if (prefs.strictMixedContent) "HTTPS-Only" else null,
+            if (prefs.blockDangerousDownloads) "Download Guard" else null,
+            if (prefs.screenPrivacyLock) "Screen Lock" else null
+        ).joinToString(" · ").ifBlank { "Standard" }
+        addInfoRow(
+            statusCard,
+            "Fortress Shield Active  ·  ${prefs.totalBlocked} blocked",
+            "AES-256-GCM Android Keystore Vault  ·  $activeDefenses  ·  0 Telemetry"
+        )
+        detailContainer.addView(statusCard)
+
         addSectionLabel("PROTECTION & BLOCKING")
         val card1 = createCard()
 
@@ -500,6 +515,54 @@ class SettingsActivity : AppCompatActivity() {
             prefs.adblockOnlyMode
         ) { prefs.adblockOnlyMode = it }
         detailContainer.addView(card3)
+
+        addSectionLabel("BROWSER HARDENING & SAFE BROWSING")
+        val hardenCard = createCard()
+        addSwitchRow(
+            hardenCard,
+            "Google Safe Browsing protection",
+            "Blocks known phishing, malware, and deceptive sites before they load",
+            prefs.safeBrowsingEnabled
+        ) {
+            prefs.safeBrowsingEnabled = it
+            renderActiveSection()
+        }
+        addDivider(hardenCard)
+        addSwitchRow(
+            hardenCard,
+            "Strict HTTPS-only (block mixed content)",
+            "Prevents insecure HTTP scripts or frames from loading inside HTTPS pages",
+            prefs.strictMixedContent
+        ) {
+            prefs.strictMixedContent = it
+            renderActiveSection()
+        }
+        addDivider(hardenCard)
+        addSwitchRow(
+            hardenCard,
+            "Download guard (.apk / .exe / .sh)",
+            "Warns before saving executable or potentially risky installer files",
+            prefs.blockDangerousDownloads
+        ) {
+            prefs.blockDangerousDownloads = it
+            renderActiveSection()
+        }
+        addDivider(hardenCard)
+        addNavigationRow(
+            hardenCard,
+            "Instant Panic Wipe",
+            "Immediately erases cookies, cache, web storage, and encrypted history"
+        ) {
+            CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+            WebStorage.getInstance().deleteAllData()
+            KyrosCacheManager.clearAllSafeCaches(this)
+            com.kyros.browser.nuvio.NuvioImageLoader.trimMemory()
+            historyManager.clear()
+            Toast.makeText(this, "All browsing traces wiped securely", Toast.LENGTH_LONG).show()
+            renderActiveSection()
+        }
+        detailContainer.addView(hardenCard)
     }
 
     private fun renderContentFiltering() {
@@ -741,22 +804,55 @@ class SettingsActivity : AppCompatActivity() {
     // ─── 6. History & Data ────────────────────────────────────────────────────────
 
     private fun renderHistoryAndData() {
-        addSectionLabel("MEMORY HEALTH")
+        addSectionLabel("RAM & MEMORY HEALTH")
         val ramCard = createCard()
         val (freeMb, totalMb) = getRamStats()
         val usedPct = if (totalMb > 0) (((totalMb - freeMb) * 100L) / totalMb).toInt().coerceIn(0, 100) else 0
         addMeterRow(
             ramCard,
-            "Device RAM",
-            "$freeMb MB free of $totalMb MB total",
+            "System RAM",
+            "$freeMb MB free of $totalMb MB total" + if (totalMb in 1..1536) "  ·  1 GB TV Profile" else "",
             usedPct,
             actionLabel = "Boost RAM"
         ) {
+            val beforeFree = getRamStats().first
+            com.kyros.browser.nuvio.NuvioImageLoader.trimMemory()
+            KyrosCacheManager.trimDiskCacheIfNeeded(this, CachePolicy.MINIMAL)
             WebStorage.getInstance().deleteAllData()
             System.gc()
-            Toast.makeText(this, "Memory trimmed cleanly", Toast.LENGTH_SHORT).show()
+            val afterFree = getRamStats().first
+            val delta = (afterFree - beforeFree).coerceAtLeast(0L)
+            Toast.makeText(
+                this,
+                if (delta > 0) "Memory boosted (+${delta} MB free)" else "Memory trimmed cleanly ($afterFree MB free)",
+                Toast.LENGTH_SHORT
+            ).show()
             renderActiveSection()
         }
+        addDivider(ramCard)
+        val rt = Runtime.getRuntime()
+        val usedHeapMb = (rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L)
+        val maxHeapMb = (rt.maxMemory() / (1024L * 1024L)).coerceAtLeast(1L)
+        val heapPct = ((usedHeapMb * 100L) / maxHeapMb).toInt().coerceIn(0, 100)
+        addMeterRow(
+            ramCard,
+            "Kyros App Heap",
+            "$usedHeapMb MB active of $maxHeapMb MB VM limit",
+            heapPct,
+            actionLabel = "Trim Heap"
+        ) {
+            com.kyros.browser.nuvio.NuvioImageLoader.trimMemory()
+            System.gc()
+            Toast.makeText(this, "App heap trimmed", Toast.LENGTH_SHORT).show()
+            renderActiveSection()
+        }
+        addDivider(ramCard)
+        addSwitchRow(
+            ramCard,
+            "Smart RAM Saver (1 GB TV Mode)",
+            "Auto-evicts poster & background WebView caches on Home or memory pressure",
+            prefs.ramSaverEnabled
+        ) { prefs.ramSaverEnabled = it }
         detailContainer.addView(ramCard)
 
         addSectionLabel("BROWSING DATA & DOWNLOADS")
@@ -993,7 +1089,7 @@ class SettingsActivity : AppCompatActivity() {
         detailContainer.addView(banner)
 
         val card = createCard()
-        addInfoRow(card, "Version", "Kyros Browser v1.0.0  ·  Permanent in-place update signing")
+        addInfoRow(card, "Version", "Kyros Browser v1.2.4  ·  Permanent in-place update signing")
         addDivider(card)
         addInfoRow(card, "Lifetime blocked", "${prefs.totalBlocked} ads & trackers stopped on this TV")
         addDivider(card)

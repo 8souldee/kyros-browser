@@ -383,6 +383,8 @@ class MainActivity : AppCompatActivity() {
         val before = getMemorySnapshotMb().first
         webView?.clearCache(false)
         WebStorage.getInstance().deleteAllData()
+        com.kyros.browser.nuvio.NuvioImageLoader.trimMemory()
+        KyrosCacheManager.trimDiskCacheIfNeeded(this, CachePolicy.MINIMAL)
         System.gc()
         mainHandler.postDelayed({
             val after = getMemorySnapshotMb().first
@@ -489,8 +491,12 @@ class MainActivity : AppCompatActivity() {
                 allowFileAccessFromFileURLs = false
                 allowUniversalAccessFromFileURLs = false
                 saveFormData = false
-                safeBrowsingEnabled = true
-                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                safeBrowsingEnabled = prefs.safeBrowsingEnabled
+                mixedContentMode = if (prefs.strictMixedContent) {
+                    WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                } else {
+                    WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                }
                 mediaPlaybackRequiresUserGesture = false
                 useWideViewPort = true
                 loadWithOverviewMode = true
@@ -515,6 +521,19 @@ class MainActivity : AppCompatActivity() {
                         "Blocked insecure HTTP download for safety",
                         Toast.LENGTH_LONG
                     ).show()
+                    return@setDownloadListener
+                }
+                val lowerUrl = url.lowercase(java.util.Locale.US)
+                val riskyExt = listOf(".apk", ".exe", ".msi", ".bat", ".sh", ".scr", ".cmd")
+                if (prefs.blockDangerousDownloads && riskyExt.any { lowerUrl.contains(it) }) {
+                    AlertDialog.Builder(this@MainActivity, R.style.KyrosDialogTheme)
+                        .setTitle("Download Guard")
+                        .setMessage("This file looks like an installer or executable. Only download from sources you trust:\n\n$url")
+                        .setPositiveButton("Download Anyway") { _, _ ->
+                            startSecureDownload(url, userAgent, contentDisposition, mimetype)
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
                     return@setDownloadListener
                 }
                 startSecureDownload(url, userAgent, contentDisposition, mimetype)
@@ -1198,11 +1217,12 @@ class MainActivity : AppCompatActivity() {
         view.findViewById<TextView>(R.id.tvMenuRamBadge).text = "$freeMb / $totalMb MB free"
 
         val grid = view.findViewById<GridLayout>(R.id.moreMenuGrid)
+        data class QuickAction(val iconRes: Int, val label: String, val colorRes: Int, val handler: () -> Unit)
         val actions = listOf(
-            Triple(R.drawable.ic_video, "Nuvio Hub") {
+            QuickAction(R.drawable.ic_video, "Nuvio Hub", R.color.kyros_violet) {
                 startActivity(Intent(this, com.kyros.browser.nuvio.NuvioActivity::class.java))
             },
-            Triple(R.drawable.ic_play, "Pull Video → Nuvio") {
+            QuickAction(R.drawable.ic_play, "Pull Video", R.color.kyros_violet) {
                 val streamUrl = lastDetectedVideoUrl
                 if (streamUrl.isBlank()) {
                     Toast.makeText(this, "Start playing a video on the page first", Toast.LENGTH_SHORT).show()
@@ -1224,41 +1244,49 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
             },
-            Triple(R.drawable.ic_find, "Find on Page") { showFindOnPageDialog() },
-            Triple(R.drawable.ic_qr, "Phone QR") { showQrBridgeDialog() },
-            Triple(R.drawable.ic_cursor, if (cursorOverlay.cursorActive) "Cursor Off" else "Cursor On") { toggleCursorMode() },
-            Triple(R.drawable.ic_volume, "Audio & Video") { openSettings(SettingsActivity.SECTION_MEDIA) },
-            Triple(R.drawable.ic_moon, if (prefs.nightDimmerEnabled) "Tint Off" else "Night Tint") {
+            QuickAction(R.drawable.ic_incognito, "Private Tab", R.color.status_emerald) {
+                tabManager.newTab(TabSnapshot.HOME_URL, isPrivate = true)
+                showDashboard()
+                Toast.makeText(this, "Private tab opened", Toast.LENGTH_SHORT).show()
+            },
+            QuickAction(R.drawable.ic_desktop, if (prefs.desktopUserAgent) "Mobile Site" else "Desktop Site", R.color.accent_ice) {
+                prefs.desktopUserAgent = !prefs.desktopUserAgent
+                webView?.let { wv ->
+                    wv.settings.userAgentString = if (prefs.desktopUserAgent) DESKTOP_UA else cleanMobileUa
+                    if (currentPageUrl != TabSnapshot.HOME_URL) wv.reload()
+                }
+                Toast.makeText(this, if (prefs.desktopUserAgent) "Desktop mode on" else "Mobile mode on", Toast.LENGTH_SHORT).show()
+            },
+            QuickAction(R.drawable.ic_bolt, "Boost RAM", R.color.status_amber) { boostRamNow() },
+            QuickAction(R.drawable.ic_shield_check, "Security", R.color.status_emerald) { openSettings(SettingsActivity.SECTION_SHIELDS) },
+            QuickAction(R.drawable.ic_find, "Find on Page", R.color.accent_ice) { showFindOnPageDialog() },
+            QuickAction(R.drawable.ic_qr, "Phone QR", R.color.kyros_violet) { showQrBridgeDialog() },
+            QuickAction(R.drawable.ic_cursor, if (cursorOverlay.cursorActive) "Cursor Off" else "Cursor On", R.color.accent_ice) { toggleCursorMode() },
+            QuickAction(R.drawable.ic_volume, "Audio & Video", R.color.kyros_coral) { openSettings(SettingsActivity.SECTION_MEDIA) },
+            QuickAction(R.drawable.ic_moon, if (prefs.nightDimmerEnabled) "Tint Off" else "Night Tint", R.color.status_amber) {
                 prefs.nightDimmerEnabled = !prefs.nightDimmerEnabled
                 applyNightDimmer(prefs.nightDimmerEnabled)
             },
-            Triple(R.drawable.ic_save, "Save Offline") { saveCurrentPageOffline() },
-            Triple(R.drawable.ic_archive, "Downloads") { showDownloadsDialog() },
-            Triple(R.drawable.ic_external, "External Player") { openInExternalPlayer() },
-            Triple(R.drawable.ic_bolt, "Boost RAM") { boostRamNow() },
-            Triple(R.drawable.ic_cloud, "Cloud Vault") { openSettings(SettingsActivity.SECTION_VAULT) },
-            Triple(R.drawable.ic_history, "History") { showHistoryDialog() },
-            Triple(R.drawable.ic_shield_check, "Shields") { openSettings(SettingsActivity.SECTION_SHIELDS) },
-            Triple(R.drawable.ic_settings, "All Settings") { openSettings(SettingsActivity.SECTION_GENERAL) }
+            QuickAction(R.drawable.ic_save, "Save Offline", R.color.accent_ice) { saveCurrentPageOffline() },
+            QuickAction(R.drawable.ic_archive, "Downloads", R.color.accent_ice) { showDownloadsDialog() },
+            QuickAction(R.drawable.ic_cloud, "Cloud Vault", R.color.accent_ice) { openSettings(SettingsActivity.SECTION_VAULT) },
+            QuickAction(R.drawable.ic_history, "History & RAM", R.color.kyros_coral) { openSettings(SettingsActivity.SECTION_DATA) },
+            QuickAction(R.drawable.ic_external, "External Player", R.color.kyros_coral) { openInExternalPlayer() },
+            QuickAction(R.drawable.ic_settings, "All Settings", R.color.accent_ice) { openSettings(SettingsActivity.SECTION_GENERAL) }
         )
 
         val inflater = LayoutInflater.from(this)
-        actions.forEach { (iconRes, label, handler) ->
+        actions.forEach { action ->
             val card = inflater.inflate(R.layout.item_menu_action, grid, false)
             val iv = card.findViewById<ImageView>(R.id.ivActionIcon)
-            iv.setImageResource(iconRes)
-            iv.setColorFilter(
-                ContextCompat.getColor(
-                    this,
-                    if (iconRes == R.drawable.ic_shield_check || iconRes == R.drawable.ic_settings) R.color.accent_ice else R.color.text_secondary
-                )
-            )
-            card.findViewById<TextView>(R.id.tvActionLabel).text = label
+            iv.setImageResource(action.iconRes)
+            iv.setColorFilter(ContextCompat.getColor(this, action.colorRes))
+            card.findViewById<TextView>(R.id.tvActionLabel).text = action.label
             attachFocusMotion(card, 1.04f)
             card.setOnClickListener {
                 clickFx(it)
                 dialog.dismiss()
-                handler()
+                action.handler()
             }
             grid.addView(card)
         }
@@ -1731,6 +1759,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if (prefs.ramSaverEnabled && level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE) {
+            com.kyros.browser.nuvio.NuvioImageLoader.trimMemory()
+            KyrosCacheManager.trimDiskCacheIfNeeded(this, CachePolicy.MINIMAL)
+        }
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
             webView?.clearCache(false)
         }

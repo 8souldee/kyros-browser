@@ -234,6 +234,22 @@ class PreferencesStore(context: Context) {
         get() = prefs.getBoolean("gpu_offload", true)
         set(value) = prefs.edit().putBoolean("gpu_offload", value).apply()
 
+    var safeBrowsingEnabled: Boolean
+        get() = prefs.getBoolean("safe_browsing_enabled", true)
+        set(value) = prefs.edit().putBoolean("safe_browsing_enabled", value).apply()
+
+    var strictMixedContent: Boolean
+        get() = prefs.getBoolean("strict_mixed_content", true)
+        set(value) = prefs.edit().putBoolean("strict_mixed_content", value).apply()
+
+    var blockDangerousDownloads: Boolean
+        get() = prefs.getBoolean("block_dangerous_downloads", true)
+        set(value) = prefs.edit().putBoolean("block_dangerous_downloads", value).apply()
+
+    var ramSaverEnabled: Boolean
+        get() = prefs.getBoolean("ram_saver_enabled", true)
+        set(value) = prefs.edit().putBoolean("ram_saver_enabled", value).apply()
+
     fun loadBookmarks(): MutableList<Bookmark> {
         val raw = prefs.getString("bookmarks_json", null)
         if (raw.isNullOrBlank()) {
