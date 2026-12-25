@@ -1089,7 +1089,7 @@ class SettingsActivity : AppCompatActivity() {
         detailContainer.addView(banner)
 
         val card = createCard()
-        addInfoRow(card, "Version", "Kyros Browser v1.2.4  ·  Permanent in-place update signing")
+        addInfoRow(card, "Version", "Kyros Browser v1.2.5  ·  Permanent in-place update signing")
         addDivider(card)
         addInfoRow(card, "Lifetime blocked", "${prefs.totalBlocked} ads & trackers stopped on this TV")
         addDivider(card)

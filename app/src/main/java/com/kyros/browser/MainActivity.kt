@@ -916,6 +916,7 @@ class MainActivity : AppCompatActivity() {
         if (tab.url == TabSnapshot.HOME_URL) {
             showDashboard()
         } else {
+            resetWebViewForTabSwitch()
             openUrlInActiveTab(tab.url)
         }
     }
@@ -1742,6 +1743,12 @@ class MainActivity : AppCompatActivity() {
 
         webView?.let { wv ->
             wv.settings.javaScriptEnabled = !prefs.blockScriptsEnabled
+            wv.settings.safeBrowsingEnabled = prefs.safeBrowsingEnabled
+            wv.settings.mixedContentMode = if (prefs.strictMixedContent) {
+                WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            } else {
+                WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            }
             wv.settings.textZoom = prefs.pageZoomPercent
             wv.settings.userAgentString = if (prefs.desktopUserAgent) DESKTOP_UA else cleanMobileUa.ifEmpty { MOBILE_UA }
             applyCookiePolicy(wv)
