@@ -157,6 +157,57 @@ class SettingsActivity : AppCompatActivity() {
                 }
             }
         )
+        applyScreenPrivacyLock()
+    }
+
+    private fun applyScreenPrivacyLock() {
+        if (prefs.screenPrivacyLock) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            val focused = currentFocus
+            if (event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT && focused != null && isDescendantOf(focused, navList)) {
+                val target = findFirstFocusable(detailContainer)
+                if (target != null) {
+                    target.requestFocus()
+                    return true
+                }
+            } else if (event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT && focused != null && isDescendantOf(focused, detailContainer)) {
+                // Only jump back to sidebar if not on a horizontal stepper '+' button
+                val text = (focused as? TextView)?.text?.toString()
+                if (text != "+") {
+                    navViews[activeSectionId]?.requestFocus()
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun isDescendantOf(child: View, parent: ViewGroup): Boolean {
+        var cur: android.view.ViewParent? = child.parent
+        while (cur != null) {
+            if (cur === parent) return true
+            cur = cur.parent
+        }
+        return false
+    }
+
+    private fun findFirstFocusable(group: ViewGroup): View? {
+        for (i in 0 until group.childCount) {
+            val c = group.getChildAt(i)
+            if (c.isFocusable && c.visibility == View.VISIBLE) return c
+            if (c is ViewGroup) {
+                val found = findFirstFocusable(c)
+                if (found != null) return found
+            }
+        }
+        return null
     }
 
     override fun onDestroy() {
@@ -422,8 +473,18 @@ class SettingsActivity : AppCompatActivity() {
 
         detailContainer.addView(card2)
 
-        addSectionLabel("COMPATIBILITY MODE")
+        addSectionLabel("DEVICE & SCREEN PRIVACY")
         val card3 = createCard()
+        addSwitchRow(
+            card3,
+            "Screen privacy lock",
+            "Blocks screenshots, screen recording, and Android recents thumbnails",
+            prefs.screenPrivacyLock
+        ) {
+            prefs.screenPrivacyLock = it
+            applyScreenPrivacyLock()
+        }
+        addDivider(card3)
         addSwitchRow(
             card3,
             "Adblock-Only mode",
@@ -683,12 +744,24 @@ class SettingsActivity : AppCompatActivity() {
         }
         detailContainer.addView(ramCard)
 
-        addSectionLabel("BROWSING DATA")
+        addSectionLabel("BROWSING DATA & DOWNLOADS")
         val dataCard = createCard()
         addNavigationRow(
             dataCard,
-            "Clear history",
-            "${historyManager.recent(100).size} saved non-private visit(s)"
+            "Open TV Downloads folder",
+            "View files downloaded from websites"
+        ) {
+            try {
+                startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS))
+            } catch (_: Exception) {
+                Toast.makeText(this, "System Downloads viewer unavailable", Toast.LENGTH_SHORT).show()
+            }
+        }
+        addDivider(dataCard)
+        addNavigationRow(
+            dataCard,
+            "Clear encrypted search & browsing history",
+            "${historyManager.recent(100).size} AES-256-GCM encrypted visit(s) stored locally"
         ) {
             historyManager.clear()
             Toast.makeText(this, "Browsing history cleared", Toast.LENGTH_SHORT).show()
@@ -878,8 +951,8 @@ class SettingsActivity : AppCompatActivity() {
         addDivider(card)
         addInfoRow(
             card,
-            "Security hardening",
-            "HTTPS-only network policy · Android Keystore AES-256-GCM vault · strict WebView sandboxing · MIT open source"
+            "Open-source privacy & security",
+            "GitHub contains only app source code — zero user data ever leaves your TV. Search history, WebDAV credentials, and Debrid tokens are AES-256-GCM encrypted locally via Android Keystore with HTTPS-only networking and allowBackup=false."
         )
         addDivider(card)
         addInfoRow(card, "License", "MIT License — free forever, zero ads, zero telemetry")

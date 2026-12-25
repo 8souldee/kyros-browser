@@ -59,6 +59,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tabManager: TabManager
     private lateinit var vaultManager: CloudVaultManager
     private lateinit var historyManager: HistoryManager
+    private lateinit var downloadStore: DownloadHistoryStore
     private lateinit var audioBooster: AudioBoostController
 
     private lateinit var rootContainer: FrameLayout
@@ -67,6 +68,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var homeDashboard: ScrollView
     private lateinit var fullscreenVideoContainer: FrameLayout
     private lateinit var nightDimmerOverlay: View
+    private lateinit var downloadBar: View
+    private lateinit var tvDownloadBarText: TextView
     private lateinit var cursorOverlay: CursorOverlayView
     private lateinit var ivOmniboxIcon: ImageView
     private lateinit var urlBar: EditText
@@ -96,6 +99,8 @@ class MainActivity : AppCompatActivity() {
     private var lastBackPressMs: Long = 0L
     private var bookmarks: MutableList<Bookmark> = mutableListOf()
     private var cleanMobileUa: String = ""
+    private var lastAppliedDesktopUa: Boolean = false
+    private var lastAppliedBlockScripts: Boolean = false
     @Volatile
     private var lastDetectedVideoUrl: String = ""
     @Volatile
@@ -114,14 +119,18 @@ class MainActivity : AppCompatActivity() {
         tabManager = TabManager(this)
         vaultManager = CloudVaultManager(this, prefs)
         historyManager = HistoryManager(this)
+        downloadStore = DownloadHistoryStore(this)
         audioBooster = AudioBoostController(this)
         bookmarks = prefs.loadBookmarks()
+        lastAppliedDesktopUa = prefs.desktopUserAgent
+        lastAppliedBlockScripts = prefs.blockScriptsEnabled
 
         bindViews()
         setupToolbarListeners()
         setupCursor()
         applyAudioPreset(prefs.audioPreset)
         applyNightDimmer(prefs.nightDimmerEnabled)
+        applyScreenPrivacyLock()
         renderQuickLaunchGrid()
         renderRecentStrip()
         updateShieldBadge()
@@ -188,6 +197,12 @@ class MainActivity : AppCompatActivity() {
         homeDashboard = findViewById(R.id.homeDashboard)
         fullscreenVideoContainer = findViewById(R.id.fullscreenVideoContainer)
         nightDimmerOverlay = findViewById(R.id.nightDimmerOverlay)
+        downloadBar = findViewById(R.id.downloadBar)
+        tvDownloadBarText = findViewById(R.id.tvDownloadBarText)
+        findViewById<View>(R.id.btnDownloadBarOpen).setOnClickListener {
+            downloadBar.visibility = View.GONE
+            showDownloadsDialog()
+        }
         cursorOverlay = findViewById(R.id.cursorOverlay)
         ivOmniboxIcon = findViewById(R.id.ivOmniboxIcon)
         urlBar = findViewById(R.id.urlBar)
@@ -325,12 +340,21 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupCursor() {
         cursorOverlay.setSpeedMultiplier(prefs.cursorSpeed.multiplier)
+        toolbar.post {
+            if (toolbar.height > 0) {
+                cursorOverlay.topEscapeZonePx = (toolbar.height + dp(18)).toFloat()
+            }
+        }
         cursorOverlay.listener = object : CursorOverlayView.Listener {
             override fun onEdgeScroll(dy: Int) {
                 webView?.scrollBy(0, dy)
             }
 
             override fun onDispatchTouch(event: MotionEvent) {
+                if (toolbar.visibility == View.VISIBLE && event.y < toolbar.height) {
+                    toolbar.dispatchTouchEvent(event)
+                    return
+                }
                 val wv = webView ?: return
                 if (webViewContainer.visibility != View.VISIBLE) return
                 val offsetY = toolbar.height + (if (progressBar.visibility == View.VISIBLE) progressBar.height else 0)
@@ -352,7 +376,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onFocusToolbarRequested() {
                 cursorOverlay.setCursorMode(false)
-                urlBar.requestFocus()
+                findViewById<View>(R.id.btnHome).requestFocus()
             }
 
             override fun onCursorModeChanged(active: Boolean) {
@@ -425,6 +449,17 @@ class MainActivity : AppCompatActivity() {
             applyCookiePolicy(this)
             webViewClient = createWebViewClient()
             webChromeClient = createWebChromeClient()
+            setDownloadListener { url, userAgent, contentDisposition, mimetype, _ ->
+                if (!url.startsWith("https://", ignoreCase = true)) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Blocked insecure HTTP download for safety",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@setDownloadListener
+                }
+                startSecureDownload(url, userAgent, contentDisposition, mimetype)
+            }
         }
 
         webViewContainer.removeAllViews()
@@ -584,13 +619,26 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        private var lastCrashUrl: String = ""
+        private var lastCrashMs: Long = 0L
+
         override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
             val recoverUrl = currentPageUrl
             destroyWebView()
-            Toast.makeText(this@MainActivity, "Low memory recovery — reloading", Toast.LENGTH_SHORT).show()
-            if (recoverUrl != TabSnapshot.HOME_URL) {
+            val now = System.currentTimeMillis()
+            val repeatedCrash = recoverUrl == lastCrashUrl && (now - lastCrashMs) < 15_000L
+            lastCrashUrl = recoverUrl
+            lastCrashMs = now
+            if (!repeatedCrash && recoverUrl != TabSnapshot.HOME_URL) {
+                Toast.makeText(this@MainActivity, "Low memory recovery — reloading", Toast.LENGTH_SHORT).show()
                 openUrlInActiveTab(recoverUrl)
             } else {
+                Toast.makeText(
+                    this@MainActivity,
+                    "Page closed to protect TV memory",
+                    Toast.LENGTH_LONG
+                ).show()
+                tabManager.updateActive(url = TabSnapshot.HOME_URL, title = "New Tab", scrollY = 0)
                 showDashboard()
             }
             return true
@@ -1094,6 +1142,7 @@ class MainActivity : AppCompatActivity() {
                 applyNightDimmer(prefs.nightDimmerEnabled)
             },
             Triple(R.drawable.ic_save, "Save Offline") { saveCurrentPageOffline() },
+            Triple(R.drawable.ic_archive, "Downloads") { showDownloadsDialog() },
             Triple(R.drawable.ic_external, "External Player") { openInExternalPlayer() },
             Triple(R.drawable.ic_bolt, "Boost RAM") { boostRamNow() },
             Triple(R.drawable.ic_cloud, "Cloud Vault") { openSettings(SettingsActivity.SECTION_VAULT) },
@@ -1366,8 +1415,22 @@ class MainActivity : AppCompatActivity() {
             toggleCursorMode()
             return true
         }
-        if (cursorOverlay.cursorActive && cursorOverlay.handleKeyEvent(event)) {
-            return true
+        if (webViewContainer.visibility == View.VISIBLE) {
+            if (!cursorOverlay.cursorActive &&
+                event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN &&
+                event.action == KeyEvent.ACTION_DOWN &&
+                event.repeatCount == 0 &&
+                toolbar.hasFocus() &&
+                prefs.cursorEnabledByDefault
+            ) {
+                cursorOverlay.setCursorMode(true)
+                return true
+            }
+            if (cursorOverlay.cursorActive && cursorOverlay.handleKeyEvent(event)) {
+                return true
+            }
+        } else if (cursorOverlay.cursorActive) {
+            cursorOverlay.setCursorMode(false)
         }
         return super.dispatchKeyEvent(event)
     }
@@ -1420,17 +1483,148 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun applyScreenPrivacyLock() {
+        if (prefs.screenPrivacyLock) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    private fun startSecureDownload(
+        url: String,
+        userAgent: String?,
+        contentDisposition: String?,
+        mimeType: String?
+    ) {
+        val fileName = android.webkit.URLUtil.guessFileName(url, contentDisposition, mimeType)
+            .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            .take(80)
+            .ifBlank { "kyros_download_${System.currentTimeMillis()}" }
+        try {
+            val dm = getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
+            val req = android.app.DownloadManager.Request(Uri.parse(url)).apply {
+                setTitle(fileName)
+                setDescription("Kyros Browser Download")
+                if (!mimeType.isNullOrBlank()) setMimeType(mimeType)
+                if (!userAgent.isNullOrBlank()) addRequestHeader("User-Agent", userAgent)
+                val cookies = CookieManager.getInstance().getCookie(url)
+                if (!cookies.isNullOrBlank()) addRequestHeader("Cookie", cookies)
+                setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, fileName)
+            }
+            val id = dm.enqueue(req)
+            downloadStore.add(DownloadEntry(id, fileName, url, mimeType ?: "*/*"))
+            tvDownloadBarText.text = "Downloading $fileName"
+            downloadBar.visibility = View.VISIBLE
+            mainHandler.removeCallbacks(hideDownloadBarRunnable)
+            mainHandler.postDelayed(hideDownloadBarRunnable, 6500L)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Download failed: ${e.message ?: "Error"}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private val hideDownloadBarRunnable = Runnable {
+        downloadBar.visibility = View.GONE
+    }
+
+    private fun showDownloadsDialog() {
+        val entries = downloadStore.all()
+        if (entries.isEmpty()) {
+            AlertDialog.Builder(this, R.style.KyrosDialogTheme)
+                .setTitle("Downloads")
+                .setMessage("No downloads yet. Tap any HTTPS download link on a website to save it to your TV's Downloads folder.")
+                .setPositiveButton("Open System Downloads") { _, _ ->
+                    try {
+                        startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS))
+                    } catch (_: Exception) {
+                    }
+                }
+                .setNegativeButton("Close", null)
+                .show()
+            return
+        }
+        val dm = getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
+        val labels = entries.map { entry ->
+            val q = android.app.DownloadManager.Query().setFilterById(entry.downloadId)
+            val statusStr = try {
+                dm.query(q)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val st = c.getInt(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS))
+                        when (st) {
+                            android.app.DownloadManager.STATUS_SUCCESSFUL -> "Completed"
+                            android.app.DownloadManager.STATUS_FAILED -> "Failed"
+                            android.app.DownloadManager.STATUS_PAUSED -> "Paused"
+                            else -> "Downloading…"
+                        }
+                    } else "Saved"
+                } ?: "Saved"
+            } catch (_: Exception) {
+                "Saved"
+            }
+            "${entry.fileName}\n$statusStr  ·  ${ShieldEngine.extractHost(entry.url) ?: entry.url}"
+        }.toTypedArray()
+
+        AlertDialog.Builder(this, R.style.KyrosDialogTheme)
+            .setTitle("Downloads (${entries.size})")
+            .setItems(labels) { _, which ->
+                val target = entries[which]
+                try {
+                    val uri = dm.getUriForDownloadedFile(target.downloadId)
+                    if (uri != null) {
+                        val open = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, target.mimeType)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        startActivity(open)
+                    } else {
+                        startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS))
+                    }
+                } catch (_: Exception) {
+                    try {
+                        startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS))
+                    } catch (_: Exception) {
+                        Toast.makeText(this, "No app available to open ${target.fileName}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setPositiveButton("System Folder") { _, _ ->
+                try {
+                    startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS))
+                } catch (_: Exception) {
+                }
+            }
+            .setNeutralButton("Clear List") { _, _ ->
+                downloadStore.clear()
+                Toast.makeText(this, "Download history cleared", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
     override fun onResume() {
         super.onResume()
         syncShieldSettingsFromPrefs()
+        applyScreenPrivacyLock()
         cursorOverlay.setSpeedMultiplier(prefs.cursorSpeed.multiplier)
         applyNightDimmer(prefs.nightDimmerEnabled)
         applyAudioPreset(prefs.audioPreset)
+        if (!prefs.cursorEnabledByDefault && cursorOverlay.cursorActive) {
+            cursorOverlay.setCursorMode(false)
+        }
+        val needReload = (prefs.desktopUserAgent != lastAppliedDesktopUa) ||
+            (prefs.blockScriptsEnabled != lastAppliedBlockScripts)
+        lastAppliedDesktopUa = prefs.desktopUserAgent
+        lastAppliedBlockScripts = prefs.blockScriptsEnabled
+
         webView?.let { wv ->
             wv.settings.javaScriptEnabled = !prefs.blockScriptsEnabled
             wv.settings.textZoom = prefs.pageZoomPercent
             wv.settings.userAgentString = if (prefs.desktopUserAgent) DESKTOP_UA else cleanMobileUa.ifEmpty { MOBILE_UA }
             applyCookiePolicy(wv)
+            if (needReload && webViewContainer.visibility == View.VISIBLE && currentPageUrl != TabSnapshot.HOME_URL) {
+                wv.reload()
+            }
         }
         updateShieldBadge()
         webView?.resumeTimers()

@@ -12,7 +12,7 @@ data class HistoryEntry(
 
 /**
  * Lightweight browsing history manager capped at 100 entries for 1 GB RAM TVs.
- * Private tabs are never recorded.
+ * Encrypted on disk with Android Keystore AES-256-GCM; Private tabs are never recorded.
  */
 class HistoryManager(context: Context) {
     private val prefs = context.getSharedPreferences("kyros_history", Context.MODE_PRIVATE)
@@ -42,7 +42,7 @@ class HistoryManager(context: Context) {
 
     fun clear() {
         entries.clear()
-        prefs.edit().remove("history_json").apply()
+        prefs.edit().remove("history_enc").remove("history_json").apply()
     }
 
     private fun save() {
@@ -55,12 +55,20 @@ class HistoryManager(context: Context) {
                     .put("ts", e.visitedAtMs)
             )
         }
-        prefs.edit().putString("history_json", arr.toString()).apply()
+        val encrypted = SecureVaultStore.encrypt(arr.toString())
+        prefs.edit().putString("history_enc", encrypted).remove("history_json").apply()
     }
 
     private fun load() {
         entries.clear()
-        val raw = prefs.getString("history_json", null) ?: return
+        val enc = prefs.getString("history_enc", null)
+        val raw = if (!enc.isNullOrBlank()) {
+            SecureVaultStore.decrypt(enc)
+        } else {
+            // One-time migration from legacy plaintext key, then erase plaintext
+            prefs.getString("history_json", null) ?: return
+        }
+        if (raw.isEmpty()) return
         try {
             val arr = JSONArray(raw)
             for (i in 0 until arr.length().coerceAtMost(MAX_ENTRIES)) {
@@ -72,6 +80,9 @@ class HistoryManager(context: Context) {
                         visitedAtMs = obj.optLong("ts", System.currentTimeMillis())
                     )
                 )
+            }
+            if (enc.isNullOrBlank() && entries.isNotEmpty()) {
+                save()
             }
         } catch (_: Exception) {
             entries.clear()

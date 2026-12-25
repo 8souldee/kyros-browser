@@ -71,15 +71,16 @@ class CursorOverlayView @JvmOverloads constructor(
     private var pressSqueeze = false
 
     private val density = context.resources.displayMetrics.density
-    private val minTapNudge = 11f * density
-    private val baseMaxSpeedPxPerSec = 980f * density
+    private val minTapNudge = 8f * density
+    private val baseMaxSpeedPxPerSec = 600f * density
     private var speedMultiplier = 1.0f
     private val maxSpeedPxPerSec: Float
         get() = baseMaxSpeedPxPerSec * speedMultiplier
-    private val accelRate = 6.2f
-    private val frictionRate = 11.5f
+    private val accelRate = 6.8f
+    private val frictionRate = 16.5f
     private val edgeZonePx = 68f * density
-    private val maxScrollPxPerSec = 1080f * density
+    private val maxScrollPxPerSec = 980f * density
+    var topEscapeZonePx: Float = 56f * density
     private val pointerRadius = 11f * density
     private val haloRadius = 19f * density
 
@@ -328,6 +329,11 @@ class CursorOverlayView @JvmOverloads constructor(
                         if (isFirstPress) applyTapNudge(1f, 0f)
                     }
                     KeyEvent.KEYCODE_DPAD_UP -> {
+                        if (isFirstPress && cursorY <= topEscapeZonePx) {
+                            upHeld = false
+                            listener?.onFocusToolbarRequested()
+                            return true
+                        }
                         upHeld = true
                         if (isFirstPress) applyTapNudge(0f, -1f)
                     }
@@ -392,14 +398,14 @@ class CursorOverlayView @JvmOverloads constructor(
         return false
     }
 
-    /** Guarantees even a sub-16ms quick remote tap moves cleanly & smoothly. */
+    /** Guarantees even a sub-16ms quick remote tap moves cleanly & precisely. */
     private fun applyTapNudge(dx: Float, dy: Float) {
         val maxX = (width - 8f).coerceAtLeast(8f)
         val maxY = (height - 8f).coerceAtLeast(8f)
         cursorX = (cursorX + dx * minTapNudge).coerceIn(8f, maxX)
         cursorY = (cursorY + dy * minTapNudge).coerceIn(8f, maxY)
-        velX = velX * 0.4f + dx * (maxSpeedPxPerSec * 0.28f)
-        velY = velY * 0.4f + dy * (maxSpeedPxPerSec * 0.28f)
+        velX = velX * 0.25f + dx * (maxSpeedPxPerSec * 0.12f)
+        velY = velY * 0.25f + dy * (maxSpeedPxPerSec * 0.12f)
         invalidate()
     }
 

@@ -444,27 +444,34 @@ class ShieldEngine(
               }
               if (!window.__kyrosAdSweep) {
                 window.__kyrosAdSweep = 1;
-                var q = 'ins.adsbygoogle,[id^="google_ads_"],[id^="div-gpt-ad"],.ad-sticky,.sticky-ad,.popup-overlay-ad,iframe[src*="doubleclick.net"],iframe[src*="adsterra"],iframe[src*="exoclick"],iframe[src*="popads"],iframe[src*="monetag"],iframe[src*="hilltopads"],iframe[src*="clickadu"],iframe[src*="magsrv"],iframe[src*="tsyndicate"],iframe[src*="realsrv"],iframe[src*="highperformanceformat"],iframe[src*="profitableratecpm"]';
-                function sweep(){
+                var h = (location.hostname || '').toLowerCase();
+                var isMajorVideo = h.indexOf('youtube.com') !== -1 || h.indexOf('dailymotion.com') !== -1 || h.indexOf('vimeo.com') !== -1 || h.indexOf('twitch.tv') !== -1;
+                if (!isMajorVideo) {
+                  var q = 'ins.adsbygoogle,[id^="google_ads_"],[id^="div-gpt-ad"],.ad-sticky,.sticky-ad,.popup-overlay-ad,iframe[src*="doubleclick.net"],iframe[src*="adsterra"],iframe[src*="exoclick"],iframe[src*="popads"],iframe[src*="monetag"],iframe[src*="hilltopads"],iframe[src*="clickadu"],iframe[src*="magsrv"],iframe[src*="tsyndicate"],iframe[src*="realsrv"],iframe[src*="highperformanceformat"],iframe[src*="profitableratecpm"]';
+                  function sweep(){
+                    try {
+                      var list = document.querySelectorAll(q);
+                      for (var i = 0; i < list.length; i++) { list[i].remove(); }
+                    } catch(e){}
+                  }
+                  sweep();
+                  var runs = 0;
+                  var iv = setInterval(function(){
+                    sweep();
+                    if (++runs >= 10) clearInterval(iv);
+                  }, 1800);
                   try {
-                    var list = document.querySelectorAll(q);
-                    for (var i = 0; i < list.length; i++) { list[i].remove(); }
+                    if (window.MutationObserver && document.body) {
+                      var timer = null;
+                      var mutCount = 0;
+                      var mo = new MutationObserver(function(){
+                        if (++mutCount > 12) { try { mo.disconnect(); } catch(e){} return; }
+                        if (!timer) timer = setTimeout(function(){ timer = null; sweep(); }, 900);
+                      });
+                      mo.observe(document.body, {childList: true, subtree: true});
+                    }
                   } catch(e){}
                 }
-                sweep();
-                var runs = 0;
-                var iv = setInterval(function(){
-                  sweep();
-                  if (++runs >= 12) clearInterval(iv);
-                }, 1500);
-                try {
-                  if (window.MutationObserver && document.documentElement) {
-                    var timer = null;
-                    new MutationObserver(function(){
-                      if (!timer) timer = setTimeout(function(){ timer = null; sweep(); }, 350);
-                    }).observe(document.documentElement, {childList: true, subtree: true});
-                  }
-                } catch(e){}
               }
             })();
         """.trimIndent()

@@ -218,6 +218,10 @@ class PreferencesStore(context: Context) {
         get() = prefs.getBoolean("night_dimmer", false)
         set(value) = prefs.edit().putBoolean("night_dimmer", value).apply()
 
+    var screenPrivacyLock: Boolean
+        get() = prefs.getBoolean("screen_privacy_lock", false)
+        set(value) = prefs.edit().putBoolean("screen_privacy_lock", value).apply()
+
     fun loadBookmarks(): MutableList<Bookmark> {
         val raw = prefs.getString("bookmarks_json", null)
         if (raw.isNullOrBlank()) {
