@@ -201,8 +201,8 @@ class CursorOverlayView @JvmOverloads constructor(
                 rippleAlpha = (rippleAlpha - 2.6f * dt).coerceAtLeast(0f)
             }
 
-            // Dispatch throttled hover event when moving so web controls highlight naturally
-            if ((abs(cursorX - prevX) > 0.5f || abs(cursorY - prevY) > 0.5f) && now - lastHoverMs >= 33L) {
+            // Dispatch throttled hover event when moving (~12 Hz keeps web hover responsive without lag)
+            if ((abs(cursorX - prevX) > 1.0f || abs(cursorY - prevY) > 1.0f) && now - lastHoverMs >= 80L) {
                 lastHoverMs = now
                 dispatchHover(now)
             }

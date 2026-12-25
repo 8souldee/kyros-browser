@@ -452,7 +452,7 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
             setBackgroundColor(getColor(R.color.bg_obsidian))
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            setLayerType(View.LAYER_TYPE_NONE, null)
             overScrollMode = View.OVER_SCROLL_NEVER
             scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
             isVerticalFadingEdgeEnabled = false
@@ -615,6 +615,7 @@ class MainActivity : AppCompatActivity() {
 
         override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
             super.onPageStarted(view, url, favicon)
+            if (url == "about:blank") return
             currentPageUrl = url ?: TabSnapshot.HOME_URL
             lastDetectedVideoUrl = ""
             lastDetectedVideoReferer = ""
@@ -629,6 +630,7 @@ class MainActivity : AppCompatActivity() {
 
         override fun onPageCommitVisible(view: WebView?, url: String?) {
             super.onPageCommitVisible(view, url)
+            if (url == "about:blank") return
             injectSmoothVideoBoost(view)
             injectPrivacyShims(view)
             injectCosmeticFilter(view)
@@ -636,6 +638,10 @@ class MainActivity : AppCompatActivity() {
 
         override fun onPageFinished(view: WebView?, url: String?) {
             super.onPageFinished(view, url)
+            if (url == "about:blank") {
+                progressBar.visibility = View.GONE
+                return
+            }
             progressBar.visibility = View.GONE
             val finalUrl = url ?: currentPageUrl
             currentPageUrl = finalUrl
@@ -647,8 +653,6 @@ class MainActivity : AppCompatActivity() {
                 blockedCount = shieldEngine.currentPageBlocked.get()
             )
             historyManager.record(pageTitle, finalUrl, tabManager.activeTab.isPrivate)
-            injectPrivacyShims(view)
-            injectCosmeticFilter(view)
             CookieManager.getInstance().flush()
             updateShieldBadge()
             updateTabsBadge()
@@ -852,10 +856,7 @@ class MainActivity : AppCompatActivity() {
         urlBar.setText(clean)
         updateOmniboxIcon(clean)
         val wv = ensureWebView()
-        wv.setLayerType(
-            if (prefs.gpuOffloadEnabled) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE,
-            null
-        )
+        wv.setLayerType(View.LAYER_TYPE_NONE, null)
         wv.settings.javaScriptEnabled = !prefs.blockScriptsEnabled
         wv.settings.textZoom = prefs.pageZoomPercent
         wv.loadUrl(clean)
@@ -863,6 +864,14 @@ class MainActivity : AppCompatActivity() {
             cursorOverlay.setCursorMode(true)
         }
         updateTabsBadge()
+    }
+
+    private fun resetWebViewForTabSwitch() {
+        webView?.let { wv ->
+            wv.stopLoading()
+            wv.loadUrl("about:blank")
+            wv.clearHistory()
+        }
     }
 
     private fun showActiveTab() {
@@ -879,6 +888,7 @@ class MainActivity : AppCompatActivity() {
         cursorOverlay.setCursorMode(false)
         progressBar.visibility = View.GONE
         webViewContainer.visibility = View.GONE
+        resetWebViewForTabSwitch()
         homeDashboard.visibility = View.VISIBLE
         urlBar.setText("")
         homeSearchBar.setText("")
@@ -1246,11 +1256,15 @@ class MainActivity : AppCompatActivity() {
             card.setOnClickListener {
                 dialog.dismiss()
                 webView?.let { tabManager.updateActive(scrollY = it.scrollY) }
-                tabManager.switchTo(idx)
-                showActiveTab()
+                if (idx != tabManager.activeIndex) {
+                    resetWebViewForTabSwitch()
+                    tabManager.switchTo(idx)
+                    showActiveTab()
+                }
             }
             card.findViewById<View>(R.id.btnCloseTab).setOnClickListener {
                 dialog.dismiss()
+                resetWebViewForTabSwitch()
                 tabManager.closeTab(idx)
                 showActiveTab()
             }

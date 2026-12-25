@@ -208,6 +208,15 @@ class ShieldEngine(
             return true
         }
 
+        val pathPart = requestUrl.substringBefore('?')
+        if (pathPart.endsWith(".woff2", true) || pathPart.endsWith(".woff", true) ||
+            pathPart.endsWith(".ttf", true) || pathPart.endsWith(".css", true) ||
+            pathPart.endsWith(".webp", true) || pathPart.endsWith(".svg", true) ||
+            pathPart.endsWith(".jpg", true) || pathPart.endsWith(".jpeg", true)
+        ) {
+            return false
+        }
+
         val lowerUrl = requestUrl.lowercase(Locale.ROOT)
         val isThirdParty = pageHost != null && !isSameSite(reqHost, pageHost)
 

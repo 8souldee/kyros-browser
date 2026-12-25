@@ -1,39 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Obsidian & Ice flagship TV palette -->
-    <color name="bg_obsidian">#09090B</color>
-    <color name="bg_surface">#111115</color>
-    <color name="bg_card">#17171C</color>
-    <color name="bg_card_elevated">#1E1E25</color>
-    <color name="bg_card_focused">#232631</color>
-    <color name="bg_sidebar">#0E0E12</color>
-    <color name="bg_scrim">#BF050507</color>
+    <!-- Midnight Obsidian & Sky-Ice flagship palette (crisp couch-distance contrast) -->
+    <color name="bg_obsidian">#07080D</color>
+    <color name="bg_surface">#10131C</color>
+    <color name="bg_card">#141824</color>
+    <color name="bg_card_elevated">#1A2030</color>
+    <color name="bg_card_focused">#1C2842</color>
+    <color name="bg_sidebar">#0B0D14</color>
+    <color name="bg_scrim">#C8040508</color>
 
-    <color name="stroke_hairline">#24242C</color>
-    <color name="stroke_subtle">#30303B</color>
-    <color name="stroke_focus">#5B9BFF</color>
+    <color name="stroke_hairline">#252B3D</color>
+    <color name="stroke_subtle">#323B54</color>
+    <color name="stroke_focus">#38BDF8</color>
 
-    <!-- Single signature accent + calm semantic states -->
-    <color name="accent_ice">#5B9BFF</color>
-    <color name="accent_ice_soft">#245B9BFF</color>
-    <color name="accent_ice_border">#665B9BFF</color>
+    <!-- Crisp Sky-Ice accent + semantic states -->
+    <color name="accent_ice">#38BDF8</color>
+    <color name="accent_ice_soft">#2638BDF8</color>
+    <color name="accent_ice_border">#6638BDF8</color>
     <color name="status_emerald">#34D399</color>
-    <color name="status_emerald_soft">#2234D399</color>
+    <color name="status_emerald_soft">#2434D399</color>
     <color name="status_amber">#FBBF24</color>
     <color name="status_rose">#F87171</color>
-    <color name="status_rose_soft">#22F87171</color>
+    <color name="status_rose_soft">#24F87171</color>
 
-    <!-- Crisp typographic hierarchy -->
-    <color name="text_primary">#F4F4F5</color>
-    <color name="text_secondary">#A1A1AA</color>
-    <color name="text_muted">#71717A</color>
-    <color name="text_on_accent">#09090B</color>
+    <!-- High-legibility typography -->
+    <color name="text_primary">#F8FAFC</color>
+    <color name="text_secondary">#CBD5E1</color>
+    <color name="text_muted">#94A3B8</color>
+    <color name="text_on_accent">#05070C</color>
 
-    <!-- Legacy aliases kept for any clean internal refs -->
+    <!-- Legacy aliases -->
     <color name="bg_black">@color/bg_obsidian</color>
-    <color name="bg_glass_deep">#EB0F0F13</color>
-    <color name="bg_glass_surface">#14FFFFFF</color>
-    <color name="bg_glass_dialog">#F5141418</color>
+    <color name="bg_glass_deep">#EB0D1018</color>
+    <color name="bg_glass_surface">#18FFFFFF</color>
+    <color name="bg_glass_dialog">#F7111520</color>
     <color name="glass_stroke">@color/stroke_hairline</color>
     <color name="kyros_cyan">@color/accent_ice</color>
     <color name="kyros_violet">@color/accent_ice</color>
