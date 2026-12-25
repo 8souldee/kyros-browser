@@ -522,15 +522,13 @@ class ShieldEngine(
 
     /**
      * Smooth Hardware Video Boost for budget 2021 Android 11 TVs:
-     * Rejects software-only AV1 globally, and avoids VP8/VP9 on YouTube/Dailymotion where H.264 HW decode is guaranteed.
-     * Preserves VP8/VP9 on general streaming embeds so video players never report unsupported formats.
+     * Rejects software-only AV1 (av01) while keeping hardware-decoded VP9/VP8/H.264 playable
+     * so YouTube and streaming embeds never throw playback format errors.
      */
     fun buildSmoothVideoScript(): String = """
         (function(){
           if(window.__kyrosSmoothVideo)return;window.__kyrosSmoothVideo=1;
-          var host=(location.hostname||'').toLowerCase();
-          var isMajor=(host.indexOf('youtube.com')!==-1||host.indexOf('dailymotion.com')!==-1);
-          var HEAVY_CODECS=isMajor?/(av01|vp0?9|vp8)/i:/(av01)/i;
+          var HEAVY_CODECS=/av01/i;
           try{
             if(window.MediaSource&&MediaSource.isTypeSupported){
               var origIsType=MediaSource.isTypeSupported.bind(MediaSource);
@@ -557,66 +555,12 @@ class ShieldEngine(
     """.trimIndent()
 
     /**
-     * Stability-first YouTube & YouTube Music ad cleaner (handles both fetch & XHR).
+     * Stability-first YouTube & YouTube Music ad skipper (non-invasive DOM skip + ad-break fast-forward).
+     * Does not rewrite /youtubei/v1/player responses so YouTube never triggers playback integrity errors.
      */
     fun buildYouTubeAdSkipScript(): String = """
         (function(){
           if(window.__kyrosYtSkip)return;window.__kyrosYtSkip=1;
-          var AD_KEYS=['adPlacements','playerAds','adSlots','adBreakHeartbeatParams'];
-          function stripAds(obj){
-            if(!obj||typeof obj!=='object')return obj;
-            for(var i=0;i<AD_KEYS.length;i++){
-              if(AD_KEYS[i] in obj){try{delete obj[AD_KEYS[i]];}catch(e){obj[AD_KEYS[i]]=undefined;}}
-            }
-            return obj;
-          }
-          try{if(window.ytInitialPlayerResponse)stripAds(window.ytInitialPlayerResponse);}catch(e){}
-          try{
-            var origFetch=window.fetch;
-            if(origFetch){
-              window.fetch=function(input,init){
-                var u=(typeof input==='string')?input:(input&&input.url?input.url:'');
-                if(u.indexOf('/youtubei/v1/player')!==-1){
-                  return origFetch.apply(this,arguments).then(function(res){
-                    if(!res.ok)return res;
-                    return res.clone().json().then(function(data){
-                      stripAds(data);
-                      var cleanHeaders=new Headers(res.headers);
-                      cleanHeaders.delete('content-length');
-                      cleanHeaders.delete('content-encoding');
-                      cleanHeaders.delete('transfer-encoding');
-                      cleanHeaders.set('content-type','application/json; charset=utf-8');
-                      return new Response(JSON.stringify(data),{status:res.status,statusText:res.statusText,headers:cleanHeaders});
-                    }).catch(function(){return res;});
-                  });
-                }
-                return origFetch.apply(this,arguments);
-              };
-            }
-          }catch(e){}
-          try{
-            var origOpen=XMLHttpRequest.prototype.open;
-            XMLHttpRequest.prototype.open=function(m,u){
-              this.__kyrosPlayer=(typeof u==='string'&&u.indexOf('/youtubei/v1/player')!==-1);
-              return origOpen.apply(this,arguments);
-            };
-            var origSend=XMLHttpRequest.prototype.send;
-            XMLHttpRequest.prototype.send=function(){
-              if(this.__kyrosPlayer){
-                var xhr=this;
-                xhr.addEventListener('readystatechange',function(){
-                  if(xhr.readyState===4&&xhr.status===200&&(!xhr.responseType||xhr.responseType==='text')){
-                    try{
-                      var clean=JSON.stringify(stripAds(JSON.parse(xhr.responseText)));
-                      Object.defineProperty(xhr,'responseText',{get:function(){return clean;},configurable:true});
-                      Object.defineProperty(xhr,'response',{get:function(){return clean;},configurable:true});
-                    }catch(e){}
-                  }
-                });
-              }
-              return origSend.apply(this,arguments);
-            };
-          }catch(e){}
           var wasMutedByUs=false;
           var savedRate=1;
           setInterval(function(){

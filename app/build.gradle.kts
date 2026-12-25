@@ -14,8 +14,8 @@ android {
         applicationId = "com.kyros.browser"
         minSdk = 26
         targetSdk = 34
-        versionCode = 18
-        versionName = "1.2.1"
+        versionCode = 19
+        versionName = "1.2.2"
 
         vectorDrawables.useSupportLibrary = true
     }

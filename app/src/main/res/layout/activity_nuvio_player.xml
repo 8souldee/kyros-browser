@@ -11,6 +11,10 @@
         android:layout_height="match_parent"
         app:resize_mode="fit"
         app:show_buffering="when_playing"
+        app:show_fastforward_button="true"
+        app:show_rewind_button="true"
+        app:show_timeout="4000"
+        app:surface_type="surface_view"
         app:use_controller="true" />
 
     <LinearLayout

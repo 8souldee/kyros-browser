@@ -69,7 +69,6 @@ class NuvioPlayerActivity : AppCompatActivity() {
     private lateinit var playerView: PlayerView
     private lateinit var topOverlay: View
     private lateinit var store: NuvioStore
-    private lateinit var audioBooster: AudioBoostController
     private var player: ExoPlayer? = null
 
     private var mediaId = ""
@@ -87,9 +86,6 @@ class NuvioPlayerActivity : AppCompatActivity() {
         setContentView(R.layout.activity_nuvio_player)
 
         store = NuvioStore(this)
-        val prefs = PreferencesStore(this)
-        audioBooster = AudioBoostController(this)
-        audioBooster.applyPreset(prefs.audioPreset)
 
         mediaId = intent.getStringExtra(EXTRA_ID) ?: ""
         mediaType = intent.getStringExtra(EXTRA_TYPE) ?: "movie"
@@ -133,10 +129,15 @@ class NuvioPlayerActivity : AppCompatActivity() {
             }
         }
 
+        val ua = headersMap["User-Agent"]
+            ?: headersMap["user-agent"]
+            ?: "Mozilla/5.0 (Linux; Android 11; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+
         val httpFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
-            .setAllowCrossProtocolRedirects(false)
-            .setConnectTimeoutMs(10_000)
-            .setReadTimeoutMs(15_000)
+            .setUserAgent(ua)
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(12_000)
+            .setReadTimeoutMs(18_000)
             .apply {
                 if (headersMap.isNotEmpty()) setDefaultRequestProperties(headersMap)
             }
@@ -149,6 +150,8 @@ class NuvioPlayerActivity : AppCompatActivity() {
         val exo = ExoPlayer.Builder(this)
             .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(httpFactory))
             .setLoadControl(loadControl)
+            .setSeekBackIncrementMs(10_000L)
+            .setSeekForwardIncrementMs(10_000L)
             .build()
         player = exo
         playerView.player = exo
@@ -169,21 +172,48 @@ class NuvioPlayerActivity : AppCompatActivity() {
         exo.playWhenReady = true
     }
 
+    private fun seekBy(deltaMs: Long) {
+        val exo = player ?: return
+        val target = exo.currentPosition + deltaMs
+        val clamped = if (exo.duration > 0L) {
+            target.coerceIn(0L, exo.duration)
+        } else {
+            target.coerceAtLeast(0L)
+        }
+        exo.seekTo(clamped)
+        playerView.showController()
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val exo = player
         if (exo != null && event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    exo.seekTo((exo.currentPosition + 10_000L).coerceAtMost(exo.duration.coerceAtLeast(0L)))
+                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                    seekBy(10_000L)
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                    seekBy(-10_000L)
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                    if (exo.isPlaying) exo.pause() else exo.play()
                     playerView.showController()
                     return true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (!playerView.isControllerFullyVisible) {
+                        seekBy(10_000L)
+                        return true
+                    }
                 }
                 KeyEvent.KEYCODE_DPAD_LEFT -> {
-                    exo.seekTo((exo.currentPosition - 10_000L).coerceAtLeast(0L))
-                    playerView.showController()
-                    return true
+                    if (!playerView.isControllerFullyVisible) {
+                        seekBy(-10_000L)
+                        return true
+                    }
                 }
-                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_DPAD_CENTER -> {
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                     if (!playerView.isControllerFullyVisible) {
                         if (exo.isPlaying) exo.pause() else exo.play()
                         playerView.showController()
@@ -235,7 +265,6 @@ class NuvioPlayerActivity : AppCompatActivity() {
         saveProgress()
         player?.release()
         player = null
-        audioBooster.release()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         super.onDestroy()
     }

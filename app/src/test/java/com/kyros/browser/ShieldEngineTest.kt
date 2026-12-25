@@ -189,10 +189,9 @@ class ShieldEngineTest {
         assertFalse(ShieldEngine.isYouTubeUrl("https://notyoutube.com"))
 
         val ytSkip = engine.buildYouTubeAdSkipScript()
-        assertTrue(ytSkip.contains("adPlacements"))
-        assertTrue(ytSkip.contains("/youtubei/v1/player"))
-        assertTrue(ytSkip.contains("cleanHeaders.delete('content-length')"))
-        assertTrue(ytSkip.contains("cleanHeaders.delete('content-encoding')"))
+        assertFalse(ytSkip.contains("/youtubei/v1/player"))
+        assertTrue(ytSkip.contains("ad-showing"))
+        assertTrue(ytSkip.contains("ytp-ad-skip-button"))
         assertTrue(ytSkip.contains("offsetParent!==null"))
         assertTrue(ytSkip.contains("playbackRate=16"))
     }
@@ -225,6 +224,7 @@ class ShieldEngineTest {
         val smooth = engine.buildSmoothVideoScript()
         assertTrue(smooth.contains("HEAVY_CODECS"))
         assertTrue(smooth.contains("av01"))
+        assertFalse(smooth.contains("vp09"))
         assertTrue(smooth.contains("MediaSource.isTypeSupported"))
         assertTrue(smooth.contains("canPlayType"))
         assertTrue(smooth.contains("cinematics"))
@@ -234,8 +234,8 @@ class ShieldEngineTest {
         assertTrue(shim.contains("dailymotion.com"))
 
         val ytSkip = engine.buildYouTubeAdSkipScript()
-        assertTrue(ytSkip.contains("XMLHttpRequest.prototype.open"))
-        assertTrue(ytSkip.contains("XMLHttpRequest.prototype.send"))
+        assertFalse(ytSkip.contains("XMLHttpRequest.prototype.open"))
+        assertTrue(ytSkip.contains("ytp-skip-ad-button"))
 
         val cosmetic = engine.buildCosmeticHideScript()
         assertTrue(cosmetic.contains("__kyrosAdSweep"))
