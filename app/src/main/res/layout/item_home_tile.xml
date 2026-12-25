@@ -1,16 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="96dp"
+    android:layout_height="88dp"
     android:background="@drawable/bg_glass_card"
     android:clickable="true"
     android:focusable="true"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingHorizontal="18dp"
-    android:paddingVertical="14dp">
+    android:paddingHorizontal="14dp"
+    android:paddingVertical="12dp">
 
     <FrameLayout
+        android:id="@+id/flTileIconBg"
         android:layout_width="44dp"
         android:layout_height="44dp"
         android:background="@drawable/bg_tile_icon">
@@ -27,7 +28,7 @@
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="14dp"
+        android:layout_marginStart="12dp"
         android:layout_weight="1"
         android:orientation="vertical">
 
@@ -39,7 +40,7 @@
             android:fontFamily="@font/plus_jakarta_semibold"
             android:maxLines="1"
             android:textColor="@color/text_primary"
-            android:textSize="14sp" />
+            android:textSize="13.5sp" />
 
         <TextView
             android:id="@+id/tvTileSubtitle"

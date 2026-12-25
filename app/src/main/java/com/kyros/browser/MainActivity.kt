@@ -244,10 +244,28 @@ class MainActivity : AppCompatActivity() {
             speedDialGrid.columnCount = cols
         }
 
+        // Responsive horizontal padding so phones aren't squished and TVs stay spacious
+        val homeRoot = findViewById<View>(R.id.homeRootContent)
+        val horizPad = when {
+            widthDp < 540 -> dp(16)
+            widthDp < 860 -> dp(32)
+            else -> dp(48)
+        }
+        homeRoot.setPadding(horizPad, dp(22), horizPad, dp(28))
+
         // On compact portrait phones, keep toolbar spacious for the Omnibox and touch input
         val compact = widthDp < 540
         findViewById<View>(R.id.btnForward).visibility = if (compact) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.btnReload).visibility = if (compact) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.btnHome).visibility = if (compact) View.GONE else View.VISIBLE
         btnCursor.visibility = if (isTv) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.btnHeroNuvio)?.let { heroNuvio ->
+            attachFocusMotion(heroNuvio, 1.02f)
+            heroNuvio.setOnClickListener {
+                clickFx(it)
+                startActivity(Intent(this, com.kyros.browser.nuvio.NuvioActivity::class.java))
+            }
+        }
         findViewById<TextView>(R.id.tvFooterHint).text = if (isTv) {
             "MENU  Cursor   ·   OK  Open   ·   Settings icon for Privacy & Audio"
         } else {
@@ -949,16 +967,28 @@ class MainActivity : AppCompatActivity() {
 
     // ─── Spacious 4×2 Home Quick Launch Grid ──────────────────────────────────────
 
+    private fun applyTileBadgeTint(tile: View, accentColor: Int) {
+        val bg = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+            cornerRadius = dp(12).toFloat()
+            setColor(android.graphics.Color.argb(44, android.graphics.Color.red(accentColor), android.graphics.Color.green(accentColor), android.graphics.Color.blue(accentColor)))
+            setStroke(dp(1), android.graphics.Color.argb(110, android.graphics.Color.red(accentColor), android.graphics.Color.green(accentColor), android.graphics.Color.blue(accentColor)))
+        }
+        tile.findViewById<View>(R.id.flTileIconBg)?.background = bg
+    }
+
     private fun renderQuickLaunchGrid() {
         speedDialGrid.removeAllViews()
         val inflater = LayoutInflater.from(this)
-        val gap = dp(8)
+        val gap = dp(6)
 
         // Built-in clean Nuvio streaming hub tile
+        val nuvioColor = ContextCompat.getColor(this, R.color.kyros_violet)
         val nuvioTile = inflater.inflate(R.layout.item_home_tile, speedDialGrid, false)
+        applyTileBadgeTint(nuvioTile, nuvioColor)
         nuvioTile.findViewById<ImageView>(R.id.ivTileIcon).apply {
             setImageResource(R.drawable.ic_video)
-            setColorFilter(ContextCompat.getColor(this@MainActivity, R.color.accent_ice))
+            setColorFilter(nuvioColor)
         }
         nuvioTile.findViewById<TextView>(R.id.tvTileTitle).text = "Nuvio"
         nuvioTile.findViewById<TextView>(R.id.tvTileSubtitle).text = "Media hub"
@@ -978,10 +1008,12 @@ class MainActivity : AppCompatActivity() {
             val host = ShieldEngine.extractHost(bm.url)?.removePrefix("www.") ?: bm.url
             val tile = inflater.inflate(R.layout.item_home_tile, speedDialGrid, false)
             val icon = tile.findViewById<ImageView>(R.id.ivTileIcon)
+            val accent = parseColorSafe(bm.accentHex)
+            applyTileBadgeTint(tile, accent)
             tile.findViewById<TextView>(R.id.tvTileTitle).text = bm.title
             tile.findViewById<TextView>(R.id.tvTileSubtitle).text = host
             icon.setImageResource(pickSiteIcon(host))
-            icon.setColorFilter(parseColorSafe(bm.accentHex))
+            icon.setColorFilter(accent)
             tile.layoutParams = GridLayout.LayoutParams().apply {
                 width = 0
                 columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
@@ -997,10 +1029,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Utility tile: History
+        val histColor = ContextCompat.getColor(this, R.color.status_emerald)
         val histTile = inflater.inflate(R.layout.item_home_tile, speedDialGrid, false)
+        applyTileBadgeTint(histTile, histColor)
         histTile.findViewById<ImageView>(R.id.ivTileIcon).apply {
             setImageResource(R.drawable.ic_history)
-            setColorFilter(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+            setColorFilter(histColor)
         }
         histTile.findViewById<TextView>(R.id.tvTileTitle).text = "History"
         histTile.findViewById<TextView>(R.id.tvTileSubtitle).text = "Recent visits"
@@ -1014,10 +1048,12 @@ class MainActivity : AppCompatActivity() {
         speedDialGrid.addView(histTile)
 
         // Utility tile: Add Site
+        val addColor = ContextCompat.getColor(this, R.color.accent_ice)
         val addTile = inflater.inflate(R.layout.item_home_tile, speedDialGrid, false)
+        applyTileBadgeTint(addTile, addColor)
         addTile.findViewById<ImageView>(R.id.ivTileIcon).apply {
             setImageResource(R.drawable.ic_plus)
-            setColorFilter(ContextCompat.getColor(this@MainActivity, R.color.accent_ice))
+            setColorFilter(addColor)
         }
         addTile.findViewById<TextView>(R.id.tvTileTitle).text = "Add Site"
         addTile.findViewById<TextView>(R.id.tvTileSubtitle).text = "Pin shortcut"

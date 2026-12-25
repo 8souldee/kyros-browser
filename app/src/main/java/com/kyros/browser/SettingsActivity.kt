@@ -128,6 +128,14 @@ class SettingsActivity : AppCompatActivity() {
         tvSectionSubtitle = findViewById(R.id.tvSectionSubtitle)
         btnSubBack = findViewById(R.id.btnSubBack)
 
+        findViewById<View>(R.id.settingsNavRail)?.let { rail ->
+            val widthDp = resources.configuration.screenWidthDp
+            val railWidthDp = if (widthDp < 600) 136 else 240
+            rail.layoutParams = rail.layoutParams.apply {
+                width = (railWidthDp * resources.displayMetrics.density).toInt()
+            }
+        }
+
         findViewById<View>(R.id.btnSettingsBack).setOnClickListener {
             if (inContentFilteringSubpage) {
                 inContentFilteringSubpage = false
