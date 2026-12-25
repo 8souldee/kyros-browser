@@ -611,8 +611,15 @@ class SettingsActivity : AppCompatActivity() {
         val vCard = createCard()
         addSwitchRow(
             vCard,
-            "Smooth Video (Force H.264)",
-            "Steers streams toward hardware-decoded H.264 instead of heavy VP9/AV1 on budget TV chips",
+            "Hardware GPU acceleration",
+            "Offloads webpage & video compositing to the TV GPU instead of CPU/RAM",
+            prefs.gpuOffloadEnabled
+        ) { prefs.gpuOffloadEnabled = it }
+        addDivider(vCard)
+        addSwitchRow(
+            vCard,
+            "Smooth Video (Force H.264 / skip AV1)",
+            "Steers streams toward hardware-decoded codecs on budget TV chips",
             prefs.forceH264Enabled
         ) { prefs.forceH264Enabled = it }
         addDivider(vCard)
@@ -775,10 +782,43 @@ class SettingsActivity : AppCompatActivity() {
             prefs.clearOnExit
         ) { prefs.clearOnExit = it }
         addDivider(dataCard)
+        val cacheSizeLabel = KyrosCacheManager.formatBytes(KyrosCacheManager.totalCacheBytes(this))
+        addDropdownRow(
+            dataCard,
+            "App cache policy",
+            "Current cache: $cacheSizeLabel  ·  Auto-trimmed to protect 8 GB devices",
+            prefs.cachePolicy.label
+        ) {
+            val policies = CachePolicy.values()
+            val labels = policies.map { "${it.label} (${it.posterDiskCapMb} MB)" }.toTypedArray()
+            val idx = policies.indexOf(prefs.cachePolicy).coerceAtLeast(1)
+            AlertDialog.Builder(this, R.style.KyrosDialogTheme)
+                .setTitle("App Cache Policy")
+                .setSingleChoiceItems(labels, idx) { d, which ->
+                    prefs.cachePolicy = policies[which]
+                    KyrosCacheManager.trimDiskCacheIfNeeded(this, policies[which])
+                    d.dismiss()
+                    renderActiveSection()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+        addDivider(dataCard)
         addNavigationRow(
             dataCard,
-            "Clear cookies & cache now",
-            "Signs out of websites and removes cached media"
+            "Clear app cache safely",
+            "Frees $cacheSizeLabel of poster & web cache without deleting history or bookmarks"
+        ) {
+            KyrosCacheManager.clearAllSafeCaches(this)
+            com.kyros.browser.nuvio.NuvioImageLoader.trimMemory()
+            Toast.makeText(this, "App cache cleared", Toast.LENGTH_SHORT).show()
+            renderActiveSection()
+        }
+        addDivider(dataCard)
+        addNavigationRow(
+            dataCard,
+            "Clear cookies & storage now",
+            "Signs out of websites and removes site storage"
         ) {
             CookieManager.getInstance().removeAllCookies(null)
             CookieManager.getInstance().flush()

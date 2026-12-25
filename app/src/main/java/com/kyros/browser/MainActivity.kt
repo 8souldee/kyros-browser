@@ -126,6 +126,7 @@ class MainActivity : AppCompatActivity() {
         lastAppliedBlockScripts = prefs.blockScriptsEnabled
 
         bindViews()
+        applyResponsiveLayout()
         setupToolbarListeners()
         setupCursor()
         applyAudioPreset(prefs.audioPreset)
@@ -218,6 +219,46 @@ class MainActivity : AppCompatActivity() {
         recentSection = findViewById(R.id.recentSection)
         recentRow = findViewById(R.id.recentRow)
         tvHomeShieldStatus = findViewById(R.id.tvHomeShieldStatus)
+    }
+
+    private fun isTvDevice(): Boolean {
+        val uiMode = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK
+        return uiMode == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    }
+
+    private fun applyResponsiveLayout() {
+        val widthDp = resources.configuration.screenWidthDp
+        val isTv = isTvDevice()
+        val stage = findViewById<View>(R.id.homeStageContainer)
+        val stageParams = stage.layoutParams
+        stageParams.width = if (widthDp >= 860) dp(780) else ViewGroup.LayoutParams.MATCH_PARENT
+        stage.layoutParams = stageParams
+
+        val cols = when {
+            widthDp < 520 -> 2
+            widthDp < 780 -> 3
+            else -> 4
+        }
+        if (speedDialGrid.columnCount != cols) {
+            speedDialGrid.columnCount = cols
+        }
+
+        // On compact portrait phones, keep toolbar spacious for the Omnibox and touch input
+        val compact = widthDp < 540
+        findViewById<View>(R.id.btnForward).visibility = if (compact) View.GONE else View.VISIBLE
+        btnCursor.visibility = if (isTv) View.VISIBLE else View.GONE
+        findViewById<TextView>(R.id.tvFooterHint).text = if (isTv) {
+            "MENU  Cursor   ·   OK  Open   ·   Settings icon for Privacy & Audio"
+        } else {
+            "Tap any tile or search above   ·   Settings icon for Privacy & Audio"
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyResponsiveLayout()
+        renderQuickLaunchGrid()
     }
 
     private fun setupToolbarListeners() {
@@ -811,10 +852,14 @@ class MainActivity : AppCompatActivity() {
         urlBar.setText(clean)
         updateOmniboxIcon(clean)
         val wv = ensureWebView()
+        wv.setLayerType(
+            if (prefs.gpuOffloadEnabled) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE,
+            null
+        )
         wv.settings.javaScriptEnabled = !prefs.blockScriptsEnabled
         wv.settings.textZoom = prefs.pageZoomPercent
         wv.loadUrl(clean)
-        if (prefs.cursorEnabledByDefault) {
+        if (isTvDevice() && prefs.cursorEnabledByDefault) {
             cursorOverlay.setCursorMode(true)
         }
         updateTabsBadge()

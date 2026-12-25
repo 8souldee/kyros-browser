@@ -1,0 +1,9 @@
+{
+  "name": "Kyros Browser",
+  "short_name": "Kyros",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#050507",
+  "theme_color": "#050507",
+  "description": "Calm Obsidian & Ice companion launcher and Nuvio catalog for Laptop, Tablet, Mobile, and iOS."
+}

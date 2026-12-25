@@ -70,7 +70,13 @@ class NuvioActivity : AppCompatActivity() {
         adapter = PosterAdapter(displayedItems) { item ->
             openDetailDialog(item)
         }
-        grid.layoutManager = GridLayoutManager(this, 5)
+        val widthDp = resources.configuration.screenWidthDp
+        val spanCount = when {
+            widthDp < 520 -> 2
+            widthDp < 840 -> 3
+            else -> 5
+        }
+        grid.layoutManager = GridLayoutManager(this, spanCount)
         grid.setHasFixedSize(true)
         grid.setItemViewCacheSize(20)
         grid.adapter = adapter

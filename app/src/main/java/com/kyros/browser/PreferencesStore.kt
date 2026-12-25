@@ -222,6 +222,18 @@ class PreferencesStore(context: Context) {
         get() = prefs.getBoolean("screen_privacy_lock", false)
         set(value) = prefs.edit().putBoolean("screen_privacy_lock", value).apply()
 
+    var cachePolicy: CachePolicy
+        get() = when (prefs.getString("cache_policy", CachePolicy.BALANCED.name)) {
+            CachePolicy.MINIMAL.name -> CachePolicy.MINIMAL
+            CachePolicy.HIGH_SPEED.name -> CachePolicy.HIGH_SPEED
+            else -> CachePolicy.BALANCED
+        }
+        set(value) = prefs.edit().putString("cache_policy", value.name).apply()
+
+    var gpuOffloadEnabled: Boolean
+        get() = prefs.getBoolean("gpu_offload", true)
+        set(value) = prefs.edit().putBoolean("gpu_offload", value).apply()
+
     fun loadBookmarks(): MutableList<Bookmark> {
         val raw = prefs.getString("bookmarks_json", null)
         if (raw.isNullOrBlank()) {
