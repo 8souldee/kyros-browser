@@ -259,18 +259,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnReload).visibility = if (compact) View.GONE else View.VISIBLE
         findViewById<View>(R.id.btnHome).visibility = if (compact) View.GONE else View.VISIBLE
         btnCursor.visibility = if (isTv) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.btnHeroNuvio)?.let { heroNuvio ->
-            attachFocusMotion(heroNuvio, 1.02f)
-            heroNuvio.setOnClickListener {
-                clickFx(it)
-                startActivity(Intent(this, com.kyros.browser.nuvio.NuvioActivity::class.java))
-            }
-        }
-        findViewById<TextView>(R.id.tvFooterHint).text = if (isTv) {
-            "MENU  Cursor   ·   OK  Open   ·   Settings icon for Privacy & Audio"
-        } else {
-            "Tap any tile or search above   ·   Settings icon for Privacy & Audio"
-        }
+        findViewById<TextView>(R.id.tvFooterHint).visibility = View.GONE
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
@@ -540,6 +529,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         webViewContainer.removeAllViews()
         webViewContainer.addView(wv)
         webView = wv
@@ -838,7 +828,7 @@ class MainActivity : AppCompatActivity() {
     private fun injectCosmeticFilter(view: WebView?) {
         if (view == null || prefs.blockScriptsEnabled || !shieldEngine.isSiteShieldsUp(currentPageUrl)) return
         if (ShieldEngine.isCloudflareVerificationUrl(currentPageUrl)) return
-        if (shieldEngine.cosmeticFilterEnabled) {
+        if (shieldEngine.cosmeticFilterEnabled && !ShieldEngine.isYouTubeUrl(currentPageUrl)) {
             view.evaluateJavascript(shieldEngine.buildCosmeticHideScript(), null)
         }
         val customJs = shieldEngine.buildCustomElementBlockScript(

@@ -548,15 +548,15 @@ class ShieldEngine(
           try{
             var st=document.createElement('style');
             st.id='kyros-smooth-gpu';
-            st.textContent='#cinematics,ytd-watch-flexy #cinematics-container,.ytp-cinematic-container{display:none!important;}*{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;}';
+            st.textContent='#cinematics,ytd-watch-flexy #cinematics-container,.ytp-cinematic-container{display:none!important;}';
             (document.head||document.documentElement).appendChild(st);
           }catch(e){}
         })();
     """.trimIndent()
 
     /**
-     * Stability-first YouTube & YouTube Music ad skipper (non-invasive DOM skip + ad-break fast-forward).
-     * Does not rewrite /youtubei/v1/player responses so YouTube never triggers playback integrity errors.
+     * Lightweight YouTube & YouTube Music ad skipper (non-invasive DOM skip + ad-break fast-forward).
+     * Runs at 1000ms intervals and avoids heavy DOM queries during normal playback so 1 GB TVs stay smooth.
      */
     fun buildYouTubeAdSkipScript(): String = """
         (function(){
@@ -565,21 +565,23 @@ class ShieldEngine(
           var savedRate=1;
           setInterval(function(){
             try{
-              var btns=document.querySelectorAll('.ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-ad-overlay-close-button');
-              for(var i=0;i<btns.length;i++){
-                if(btns[i]&&btns[i].offsetParent!==null){btns[i].click();}
-              }
-              var player=document.querySelector('#movie_player,.html5-video-player');
-              var video=document.querySelector('video');
+              var player=document.getElementById('movie_player')||document.querySelector('.html5-video-player');
               var adActive=!!(player&&(player.classList.contains('ad-showing')||player.classList.contains('ad-interrupting')));
-              if(video&&adActive){
-                if(!wasMutedByUs){
-                  savedRate=(video.playbackRate&&video.playbackRate<4)?video.playbackRate:1;
-                  if(!video.muted){video.muted=true;wasMutedByUs=true;}
+              var video=document.querySelector('video');
+              if(adActive){
+                var btns=document.querySelectorAll('.ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-ad-overlay-close-button');
+                for(var i=0;i<btns.length;i++){
+                  if(btns[i]&&btns[i].offsetParent!==null){btns[i].click();}
                 }
-                if(video.playbackRate!==16){video.playbackRate=16;}
-                if(isFinite(video.duration)&&video.duration>1&&video.duration<=240&&video.currentTime<video.duration-0.4){
-                  video.currentTime=Math.max(video.currentTime,video.duration-0.3);
+                if(video){
+                  if(!wasMutedByUs){
+                    savedRate=(video.playbackRate&&video.playbackRate<4)?video.playbackRate:1;
+                    if(!video.muted){video.muted=true;wasMutedByUs=true;}
+                  }
+                  if(video.playbackRate!==16){video.playbackRate=16;}
+                  if(isFinite(video.duration)&&video.duration>1&&video.duration<=240&&video.currentTime<video.duration-0.4){
+                    video.currentTime=Math.max(video.currentTime,video.duration-0.3);
+                  }
                 }
               }else if(video&&wasMutedByUs){
                 video.muted=false;
@@ -589,7 +591,7 @@ class ShieldEngine(
                 video.playbackRate=1;
               }
             }catch(e){}
-          },500);
+          },1000);
         })();
     """.trimIndent()
 

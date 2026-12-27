@@ -34,7 +34,7 @@
             android:fontFamily="@font/plus_jakarta_bold"
             android:letterSpacing="0.04"
             android:text="Nuvio"
-            android:textColor="@color/kyros_violet"
+            android:textColor="@color/accent_ice"
             android:textSize="18sp" />
 
         <!-- Search Pill -->

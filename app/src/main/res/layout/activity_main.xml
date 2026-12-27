@@ -409,82 +409,17 @@
                                 app:tint="@color/text_on_accent" />
                         </LinearLayout>
 
-                        <!-- Featured Nuvio Cinema Hub Banner -->
-                        <LinearLayout
-                            android:id="@+id/btnHeroNuvio"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="16dp"
-                            android:background="@drawable/bg_nuvio_banner"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal"
-                            android:paddingHorizontal="18dp"
-                            android:paddingVertical="14dp">
-
-                            <FrameLayout
-                                android:layout_width="42dp"
-                                android:layout_height="42dp"
-                                android:background="@drawable/bg_accent_button">
-
-                                <ImageView
-                                    android:layout_width="22dp"
-                                    android:layout_height="22dp"
-                                    android:layout_gravity="center"
-                                    android:contentDescription="Nuvio Cinema"
-                                    android:src="@drawable/ic_video"
-                                    app:tint="@color/text_on_accent" />
-                            </FrameLayout>
-
-                            <LinearLayout
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="14dp"
-                                android:layout_weight="1"
-                                android:orientation="vertical">
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:fontFamily="@font/plus_jakarta_semibold"
-                                    android:text="Nuvio Cinema"
-                                    android:textColor="@color/text_primary"
-                                    android:textSize="15sp" />
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="2dp"
-                                    android:fontFamily="@font/plus_jakarta_regular"
-                                    android:text="Movies, Series &amp; Direct Streams"
-                                    android:textColor="@color/text_secondary"
-                                    android:textSize="11.5sp" />
-                            </LinearLayout>
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="30dp"
-                                android:background="@drawable/bg_pill_subtle"
-                                android:fontFamily="@font/plus_jakarta_semibold"
-                                android:gravity="center"
-                                android:paddingHorizontal="12dp"
-                                android:text="Launch"
-                                android:textColor="@color/kyros_violet"
-                                android:textSize="11.5sp" />
-                        </LinearLayout>
-
-                        <!-- Colorful Quick Launch Grid -->
+                        <!-- Clean Legacy Quick Launch Grid -->
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="24dp"
+                            android:layout_marginTop="28dp"
                             android:layout_marginBottom="10dp"
                             android:fontFamily="@font/plus_jakarta_semibold"
-                            android:letterSpacing="0.16"
+                            android:letterSpacing="0.14"
                             android:text="@string/quick_launch_label"
                             android:textColor="@color/text_muted"
-                            android:textSize="10sp" />
+                            android:textSize="10.5sp" />
 
                         <GridLayout
                             android:id="@+id/speedDialGrid"

@@ -1,43 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Aurora Obsidian flagship palette (deep OLED contrast + vibrant multi-hue accents) -->
-    <color name="bg_obsidian">#07080F</color>
-    <color name="bg_surface">#101422</color>
-    <color name="bg_card">#14192B</color>
-    <color name="bg_card_elevated">#1B2238</color>
-    <color name="bg_card_focused">#1E2B4B</color>
-    <color name="bg_sidebar">#0A0D18</color>
-    <color name="bg_scrim">#CC04050A</color>
+    <!-- Legacy Charcoal & Cobalt palette (clean, fast, high-contrast) -->
+    <color name="bg_obsidian">#111216</color>
+    <color name="bg_surface">#181A20</color>
+    <color name="bg_card">#1F222A</color>
+    <color name="bg_card_elevated">#262A34</color>
+    <color name="bg_card_focused">#26334D</color>
+    <color name="bg_sidebar">#15171D</color>
+    <color name="bg_scrim">#C8090A0D</color>
 
-    <color name="stroke_hairline">#262F4A</color>
-    <color name="stroke_subtle">#354266</color>
-    <color name="stroke_focus">#38BDF8</color>
+    <color name="stroke_hairline">#2C313D</color>
+    <color name="stroke_subtle">#3B4252</color>
+    <color name="stroke_focus">#60A5FA</color>
 
-    <!-- Multi-hue vibrant accents + semantic states -->
-    <color name="accent_ice">#38BDF8</color>
-    <color name="accent_ice_soft">#2938BDF8</color>
-    <color name="accent_ice_border">#7338BDF8</color>
-    <color name="kyros_violet">#A78BFA</color>
-    <color name="kyros_violet_soft">#29A78BFA</color>
-    <color name="kyros_coral">#FB7185</color>
-    <color name="kyros_coral_soft">#29FB7185</color>
+    <!-- Classic Cobalt accent + clean semantic states -->
+    <color name="accent_ice">#60A5FA</color>
+    <color name="accent_ice_soft">#2460A5FA</color>
+    <color name="accent_ice_border">#6660A5FA</color>
+    <color name="kyros_violet">#818CF8</color>
+    <color name="kyros_violet_soft">#24818CF8</color>
+    <color name="kyros_coral">#F87171</color>
+    <color name="kyros_coral_soft">#24F87171</color>
     <color name="status_emerald">#34D399</color>
-    <color name="status_emerald_soft">#2634D399</color>
+    <color name="status_emerald_soft">#2434D399</color>
     <color name="status_amber">#FBBF24</color>
-    <color name="status_rose">#FB7185</color>
-    <color name="status_rose_soft">#26FB7185</color>
+    <color name="status_rose">#F87171</color>
+    <color name="status_rose_soft">#24F87171</color>
 
-    <!-- High-legibility typography -->
-    <color name="text_primary">#F8FAFC</color>
+    <!-- Crisp Typography -->
+    <color name="text_primary">#F1F5F9</color>
     <color name="text_secondary">#CBD5E1</color>
     <color name="text_muted">#94A3B8</color>
-    <color name="text_on_accent">#060913</color>
+    <color name="text_on_accent">#0B0F17</color>
 
     <!-- Legacy aliases -->
     <color name="bg_black">@color/bg_obsidian</color>
-    <color name="bg_glass_deep">#EB0D1220</color>
-    <color name="bg_glass_surface">#1AFFFFFF</color>
-    <color name="bg_glass_dialog">#F7111626</color>
+    <color name="bg_glass_deep">#EB14161C</color>
+    <color name="bg_glass_surface">#18FFFFFF</color>
+    <color name="bg_glass_dialog">#F7181A22</color>
     <color name="glass_stroke">@color/stroke_hairline</color>
     <color name="kyros_cyan">@color/accent_ice</color>
     <color name="kyros_mint">@color/status_emerald</color>

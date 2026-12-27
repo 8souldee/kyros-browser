@@ -351,8 +351,8 @@ class SettingsActivity : AppCompatActivity() {
         ).joinToString(" · ").ifBlank { "Standard" }
         addInfoRow(
             statusCard,
-            "Fortress Shield Active  ·  ${prefs.totalBlocked} blocked",
-            "AES-256-GCM Android Keystore Vault  ·  $activeDefenses  ·  0 Telemetry"
+            "Protection Active  ·  ${prefs.totalBlocked} blocked",
+            "AES-256-GCM Local Vault  ·  $activeDefenses"
         )
         detailContainer.addView(statusCard)
 
@@ -1089,7 +1089,7 @@ class SettingsActivity : AppCompatActivity() {
         detailContainer.addView(banner)
 
         val card = createCard()
-        addInfoRow(card, "Version", "Kyros Browser v1.2.5  ·  Permanent in-place update signing")
+        addInfoRow(card, "Version", "Kyros Browser v1.3.0  ·  Permanent in-place update signing")
         addDivider(card)
         addInfoRow(card, "Lifetime blocked", "${prefs.totalBlocked} ads & trackers stopped on this TV")
         addDivider(card)

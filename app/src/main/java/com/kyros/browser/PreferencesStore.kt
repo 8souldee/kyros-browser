@@ -102,11 +102,11 @@ class PreferencesStore(context: Context) {
         set(value) = prefs.edit().putString("custom_filter_rules_text", value).apply()
 
     var audioPreset: AudioPreset
-        get() = when (prefs.getString("audio_preset", AudioPreset.CINEMA.name)) {
+        get() = when (prefs.getString("audio_preset", AudioPreset.OFF.name)) {
+            AudioPreset.CINEMA.name -> AudioPreset.CINEMA
             AudioPreset.MUSIC.name -> AudioPreset.MUSIC
             AudioPreset.VOICE.name -> AudioPreset.VOICE
-            AudioPreset.OFF.name -> AudioPreset.OFF
-            else -> AudioPreset.CINEMA
+            else -> AudioPreset.OFF
         }
         set(value) = prefs.edit().putString("audio_preset", value.name).apply()
 
