@@ -513,6 +513,7 @@ class ShieldEngine(
         }
         if (antiFingerprint) {
             sb.append("try{Object.defineProperty(navigator,'deviceMemory',{get:function(){return 4;},configurable:true});}catch(e){}")
+            sb.append("try{window.RTCPeerConnection=undefined;window.webkitRTCPeerConnection=undefined;window.mozRTCPeerConnection=undefined;}catch(e){}")
             sb.append("try{Object.defineProperty(navigator,'hardwareConcurrency',{get:function(){return 4;},configurable:true});}catch(e){}")
             sb.append("try{if(navigator.getBattery){navigator.getBattery=function(){return Promise.reject('blocked');};}}catch(e){}")
         }

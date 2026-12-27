@@ -155,6 +155,20 @@ class MainActivity : AppCompatActivity() {
                     prefs.lastBlocklistSyncMs = System.currentTimeMillis()
                 }
             }
+            if (prefs.gpuOffloadEnabled) {
+                val hosts = linkedSetOf(
+                    ShieldEngine.extractHost(SearchEngines.byId(prefs.searchEngineId).queryPrefix),
+                    "v3-cinemeta.strem.io",
+                    "m.youtube.com"
+                )
+                bookmarks.take(4).forEach { hosts.add(ShieldEngine.extractHost(it.url)) }
+                hosts.filterNotNull().forEach { h ->
+                    try {
+                        java.net.InetAddress.getByName(h)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
         }
 
         val intentUrl = intent?.dataString

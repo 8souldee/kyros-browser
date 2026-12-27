@@ -133,6 +133,29 @@ class NuvioPlayerActivity : AppCompatActivity() {
             ?: headersMap["user-agent"]
             ?: "Mozilla/5.0 (Linux; Android 11; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
 
+        val speeds = floatArrayOf(1.0f, 1.25f, 1.5f, 2.0f, 0.75f)
+        var speedIdx = 0
+        val btnSpeed = findViewById<TextView>(R.id.btnPlayerSpeed)
+        btnSpeed.setOnClickListener {
+            speedIdx = (speedIdx + 1) % speeds.size
+            val s = speeds[speedIdx]
+            player?.setPlaybackSpeed(s)
+            btnSpeed.text = "${s}x"
+        }
+
+        val aspects = arrayOf(
+            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT to "Fit",
+            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL to "Fill",
+            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "Zoom"
+        )
+        var aspectIdx = 0
+        val btnAspect = findViewById<TextView>(R.id.btnPlayerAspect)
+        btnAspect.setOnClickListener {
+            aspectIdx = (aspectIdx + 1) % aspects.size
+            playerView.resizeMode = aspects[aspectIdx].first
+            btnAspect.text = aspects[aspectIdx].second
+        }
+
         val httpFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
             .setUserAgent(ua)
             .setAllowCrossProtocolRedirects(true)
@@ -147,7 +170,10 @@ class NuvioPlayerActivity : AppCompatActivity() {
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
-        val exo = ExoPlayer.Builder(this)
+        val renderersFactory = androidx.media3.exoplayer.DefaultRenderersFactory(this)
+            .setEnableDecoderFallback(true)
+
+        val exo = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(httpFactory))
             .setLoadControl(loadControl)
             .setSeekBackIncrementMs(10_000L)
@@ -159,8 +185,23 @@ class NuvioPlayerActivity : AppCompatActivity() {
         if (startPosMs > 3000L) {
             exo.seekTo(startPosMs)
         }
+        var retryCount = 0
         exo.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
+                val isNetworkError = error.errorCodeName.startsWith("ERROR_CODE_IO")
+                if (isNetworkError && retryCount < 2) {
+                    retryCount++
+                    val resumePos = exo.currentPosition.coerceAtLeast(0L)
+                    Toast.makeText(
+                        this@NuvioPlayerActivity,
+                        "Reconnecting stream ($retryCount/2)…",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    exo.seekTo(resumePos)
+                    exo.prepare()
+                    exo.playWhenReady = true
+                    return
+                }
                 Toast.makeText(
                     this@NuvioPlayerActivity,
                     "Playback error (${error.errorCodeName}) — try another stream or External Player",
