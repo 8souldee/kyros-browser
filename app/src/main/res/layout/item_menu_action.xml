@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="160dp"
-    android:layout_height="84dp"
-    android:layout_margin="5dp"
+    android:layout_width="0dp"
+    android:layout_height="76dp"
+    android:layout_margin="4dp"
     android:background="@drawable/bg_glass_card"
     android:clickable="true"
     android:focusable="true"
-    android:gravity="center_vertical"
+    android:gravity="center"
     android:orientation="vertical"
-    android:paddingHorizontal="14dp"
-    android:paddingVertical="12dp">
+    android:paddingHorizontal="8dp"
+    android:paddingVertical="10dp">
 
     <ImageView
         android:id="@+id/ivActionIcon"
@@ -20,12 +20,13 @@
 
     <TextView
         android:id="@+id/tvActionLabel"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="8dp"
         android:ellipsize="end"
         android:fontFamily="@font/plus_jakarta_medium"
+        android:gravity="center"
         android:maxLines="1"
         android:textColor="@color/text_primary"
-        android:textSize="12sp" />
+        android:textSize="11.5sp" />
 </LinearLayout>

@@ -250,9 +250,9 @@ class MainActivity : AppCompatActivity() {
         stage.layoutParams = stageParams
 
         val cols = when {
-            widthDp < 520 -> 2
-            widthDp < 780 -> 3
-            else -> 4
+            widthDp < 400 -> 3
+            widthDp < 860 -> 4
+            else -> 5
         }
         if (speedDialGrid.columnCount != cols) {
             speedDialGrid.columnCount = cols
@@ -272,6 +272,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnForward).visibility = if (compact) View.GONE else View.VISIBLE
         findViewById<View>(R.id.btnReload).visibility = if (compact) View.GONE else View.VISIBLE
         findViewById<View>(R.id.btnHome).visibility = if (compact) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.btnSettings).visibility = if (compact) View.GONE else View.VISIBLE
         btnCursor.visibility = if (isTv) View.VISIBLE else View.GONE
         findViewById<TextView>(R.id.tvFooterHint).visibility = View.GONE
     }
@@ -1281,8 +1282,15 @@ class MainActivity : AppCompatActivity() {
         )
 
         val inflater = LayoutInflater.from(this)
+        val gap = dp(4)
         actions.forEach { action ->
             val card = inflater.inflate(R.layout.item_menu_action, grid, false)
+            card.layoutParams = GridLayout.LayoutParams().apply {
+                width = 0
+                height = dp(76)
+                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                setMargins(gap, gap, gap, gap)
+            }
             val iv = card.findViewById<ImageView>(R.id.ivActionIcon)
             iv.setImageResource(action.iconRes)
             iv.setColorFilter(ContextCompat.getColor(this, action.colorRes))
