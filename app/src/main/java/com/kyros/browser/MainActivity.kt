@@ -519,28 +519,7 @@ class MainActivity : AppCompatActivity() {
             webViewClient = createWebViewClient()
             webChromeClient = createWebChromeClient()
             setDownloadListener { url, userAgent, contentDisposition, mimetype, _ ->
-                if (!url.startsWith("https://", ignoreCase = true)) {
-                    Toast.makeText(
-                        this@MainActivity,
-                        "Blocked insecure HTTP download for safety",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    return@setDownloadListener
-                }
-                val lowerUrl = url.lowercase(java.util.Locale.US)
-                val riskyExt = listOf(".apk", ".exe", ".msi", ".bat", ".sh", ".scr", ".cmd")
-                if (prefs.blockDangerousDownloads && riskyExt.any { lowerUrl.contains(it) }) {
-                    AlertDialog.Builder(this@MainActivity, R.style.KyrosDialogTheme)
-                        .setTitle("Download Guard")
-                        .setMessage("This file looks like an installer or executable. Only download from sources you trust:\n\n$url")
-                        .setPositiveButton("Download Anyway") { _, _ ->
-                            startSecureDownload(url, userAgent, contentDisposition, mimetype)
-                        }
-                        .setNegativeButton("Cancel", null)
-                        .show()
-                    return@setDownloadListener
-                }
-                startSecureDownload(url, userAgent, contentDisposition, mimetype)
+                handleDownloadRequest(url, userAgent, contentDisposition, mimetype)
             }
         }
 
@@ -779,36 +758,39 @@ class MainActivity : AppCompatActivity() {
             val targetUrl = hit?.extra
             val isAnchor = hit?.type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
                 hit?.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
-            if (shieldEngine.blockPopupsEnabled) {
-                if (!isAnchor || targetUrl.isNullOrBlank()) {
-                    // Pure JS window.open() or invisible overlay trap — drop silently
-                    shieldEngine.currentPageBlocked.incrementAndGet()
-                    shieldEngine.totalBlocked.incrementAndGet()
-                    throttledBadgeRefresh()
-                    return false
-                }
+            if (isAnchor && !targetUrl.isNullOrBlank()) {
                 if (!shieldEngine.isAllowedNavigationScheme(targetUrl) ||
-                    shieldEngine.shouldBlockNavigation(targetUrl, currentPageUrl, isRedirect = true)
+                    (shieldEngine.blockPopupsEnabled && shieldEngine.shouldBlockNavigation(targetUrl, currentPageUrl, isRedirect = true))
                 ) {
-                    throttledBadgeRefresh()
-                    return false
-                }
-                val curHost = ShieldEngine.extractHost(currentPageUrl)
-                val tgtHost = ShieldEngine.extractHost(targetUrl)
-                if (curHost != null && tgtHost != null && !ShieldEngine.isSameSite(curHost, tgtHost)) {
-                    // Cross-site target=_blank popunder on streaming sites — drop unless user explicitly navigated
-                    shieldEngine.currentPageBlocked.incrementAndGet()
-                    shieldEngine.totalBlocked.incrementAndGet()
                     throttledBadgeRefresh()
                     return false
                 }
                 view.loadUrl(shieldEngine.sanitizeNavigationUrl(targetUrl))
                 return false
             }
-            if (isAnchor && !targetUrl.isNullOrBlank() && shieldEngine.isAllowedNavigationScheme(targetUrl)) {
-                view.loadUrl(shieldEngine.sanitizeNavigationUrl(targetUrl))
+            val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+            val popupHelper = WebView(this@MainActivity)
+            popupHelper.webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(pv: WebView?, req: WebResourceRequest?): Boolean {
+                    val u = req?.url?.toString() ?: return true
+                    if (!shieldEngine.isAllowedNavigationScheme(u) ||
+                        (shieldEngine.blockPopupsEnabled && shieldEngine.shouldBlockNavigation(u, currentPageUrl, isRedirect = true))
+                    ) {
+                        throttledBadgeRefresh()
+                    } else {
+                        view?.loadUrl(shieldEngine.sanitizeNavigationUrl(u))
+                    }
+                    pv?.destroy()
+                    return true
+                }
             }
-            return false
+            popupHelper.setDownloadListener { url, userAgent, contentDisposition, mimetype, _ ->
+                handleDownloadRequest(url, userAgent, contentDisposition, mimetype)
+                popupHelper.destroy()
+            }
+            transport.webView = popupHelper
+            resultMsg.sendToTarget()
+            return true
         }
     }
 
@@ -1627,6 +1609,73 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun handleDownloadRequest(
+        url: String,
+        userAgent: String?,
+        contentDisposition: String?,
+        mimeType: String?
+    ) {
+        if (url.startsWith("data:", ignoreCase = true)) {
+            saveDataUriDownload(url, mimeType)
+            return
+        }
+        if (url.startsWith("blob:", ignoreCase = true)) {
+            Toast.makeText(
+                this,
+                "Blob downloads are not supported directly — use a direct HTTPS link",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        if (!url.startsWith("https://", ignoreCase = true)) {
+            Toast.makeText(
+                this,
+                "Blocked insecure HTTP download for safety",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        val guessed = android.webkit.URLUtil.guessFileName(url, contentDisposition, mimeType)
+            .lowercase(java.util.Locale.US)
+        val pathOnly = url.substringBefore('?').lowercase(java.util.Locale.US)
+        val riskyExt = listOf(".apk", ".exe", ".msi", ".bat", ".sh", ".scr", ".cmd")
+        if (prefs.blockDangerousDownloads && riskyExt.any { guessed.endsWith(it) || pathOnly.endsWith(it) }) {
+            AlertDialog.Builder(this, R.style.KyrosDialogTheme)
+                .setTitle("Download Guard")
+                .setMessage("This file looks like an installer or executable. Only download from sources you trust:\n\n$url")
+                .setPositiveButton("Download Anyway") { _, _ ->
+                    startSecureDownload(url, userAgent, contentDisposition, mimeType)
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+            return
+        }
+        startSecureDownload(url, userAgent, contentDisposition, mimeType)
+    }
+
+    private fun saveDataUriDownload(dataUri: String, mimeType: String?) {
+        try {
+            val comma = dataUri.indexOf(',')
+            if (comma <= 5) return
+            val header = dataUri.substring(5, comma)
+            val payload = dataUri.substring(comma + 1)
+            val bytes = if (header.contains(";base64", ignoreCase = true)) {
+                android.util.Base64.decode(payload, android.util.Base64.DEFAULT)
+            } else {
+                android.net.Uri.decode(payload).toByteArray(Charsets.UTF_8)
+            }
+            val ext = android.webkit.MimeTypeMap.getSingleton()
+                .getExtensionFromMimeType(mimeType ?: header.substringBefore(';')) ?: "bin"
+            val fileName = "kyros_${System.currentTimeMillis()}.$ext"
+            val dir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: filesDir
+            dir.mkdirs()
+            java.io.File(dir, fileName).writeBytes(bytes)
+            Toast.makeText(this, "Saved $fileName", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Download failed: ${e.message ?: "Error"}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun startSecureDownload(
         url: String,
         userAgent: String?,
@@ -1639,20 +1688,33 @@ class MainActivity : AppCompatActivity() {
             .ifBlank { "kyros_download_${System.currentTimeMillis()}" }
         try {
             val dm = getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
-            val req = android.app.DownloadManager.Request(Uri.parse(url)).apply {
-                setTitle(fileName)
-                setDescription("Kyros Browser Download")
-                if (!mimeType.isNullOrBlank()) setMimeType(mimeType)
-                if (!userAgent.isNullOrBlank()) addRequestHeader("User-Agent", userAgent)
-                val cookies = CookieManager.getInstance().getCookie(url)
-                if (!cookies.isNullOrBlank()) addRequestHeader("Cookie", cookies)
-                setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, fileName)
+            val buildReq = { usePublicDir: Boolean ->
+                android.app.DownloadManager.Request(Uri.parse(url)).apply {
+                    setTitle(fileName)
+                    setDescription("Kyros Browser Download")
+                    if (!mimeType.isNullOrBlank()) setMimeType(mimeType)
+                    if (!userAgent.isNullOrBlank()) addRequestHeader("User-Agent", userAgent)
+                    val cookies = CookieManager.getInstance().getCookie(url)
+                    if (!cookies.isNullOrBlank()) addRequestHeader("Cookie", cookies)
+                    setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    if (usePublicDir) {
+                        setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, fileName)
+                    } else {
+                        setDestinationInExternalFilesDir(this@MainActivity, android.os.Environment.DIRECTORY_DOWNLOADS, fileName)
+                    }
+                }
             }
-            val id = dm.enqueue(req)
+            val id = try {
+                dm.enqueue(buildReq(true))
+            } catch (_: SecurityException) {
+                dm.enqueue(buildReq(false))
+            } catch (_: IllegalStateException) {
+                dm.enqueue(buildReq(false))
+            }
             downloadStore.add(DownloadEntry(id, fileName, url, mimeType ?: "*/*"))
             tvDownloadBarText.text = "Downloading $fileName"
             downloadBar.visibility = View.VISIBLE
+            Toast.makeText(this, "Downloading $fileName…", Toast.LENGTH_SHORT).show()
             mainHandler.removeCallbacks(hideDownloadBarRunnable)
             mainHandler.postDelayed(hideDownloadBarRunnable, 6500L)
         } catch (e: Exception) {
