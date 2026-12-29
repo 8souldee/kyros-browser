@@ -1089,7 +1089,13 @@ class SettingsActivity : AppCompatActivity() {
         detailContainer.addView(banner)
 
         val card = createCard()
-        addInfoRow(card, "Version", "Kyros Browser v1.5.1  ·  Permanent in-place update signing")
+        addInfoRow(card, "Version", "Kyros Browser v1.6.0  ·  Permanent in-place update signing")
+        addDivider(card)
+        addNavigationRow(
+            card,
+            "Check for updates",
+            "Downloads & installs the latest signed Kyros release in-place"
+        ) { checkForAppUpdateManual() }
         addDivider(card)
         addInfoRow(card, "Lifetime blocked", "${prefs.totalBlocked} ads & trackers stopped on this TV")
         addDivider(card)
@@ -1101,6 +1107,45 @@ class SettingsActivity : AppCompatActivity() {
         addDivider(card)
         addInfoRow(card, "License", "MIT License — free forever, zero ads, zero telemetry")
         detailContainer.addView(card)
+    }
+
+    private fun checkForAppUpdateManual() {
+        Toast.makeText(this, "Checking for Kyros updates…", Toast.LENGTH_SHORT).show()
+        ioExecutor.execute {
+            val latest = AppUpdater.fetchLatestRelease()
+            val current = packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.0"
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (latest == null) {
+                    Toast.makeText(this, "Could not reach GitHub Releases", Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                if (!AppUpdater.isNewerVersion(latest.versionName, current)) {
+                    Toast.makeText(this, "You are on the latest version (v$current)", Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                AlertDialog.Builder(this, R.style.KyrosDialogTheme)
+                    .setTitle("Update Available: ${latest.tagName}")
+                    .setMessage("A newer signed version of Kyros Browser is ready (current: v$current). Install now in-place without losing your data?")
+                    .setPositiveButton("Update Now") { _, _ ->
+                        if (!AppUpdater.checkCanInstallPackages(this)) return@setPositiveButton
+                        Toast.makeText(this, "Downloading ${latest.tagName}…", Toast.LENGTH_SHORT).show()
+                        ioExecutor.execute {
+                            val res = AppUpdater.downloadApk(this, latest) {}
+                            runOnUiThread {
+                                if (isFinishing || isDestroyed) return@runOnUiThread
+                                res.onSuccess { file ->
+                                    AppUpdater.launchInstaller(this, file)
+                                }.onFailure { err ->
+                                    Toast.makeText(this, "Update failed: ${err.message}", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
+                    }
+                    .setNegativeButton("Later", null)
+                    .show()
+            }
+        }
     }
 
     // ─── Dialog Helpers ───────────────────────────────────────────────────────────

@@ -169,6 +169,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
+            checkForUpdatesInBackground()
         }
 
         val intentUrl = intent?.dataString
@@ -1720,6 +1721,45 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) {
             Toast.makeText(this, "Download failed: ${e.message ?: "Error"}", Toast.LENGTH_LONG).show()
         }
+    }
+
+    private fun checkForUpdatesInBackground() {
+        val latest = AppUpdater.fetchLatestRelease() ?: return
+        val current = try {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.0"
+        } catch (_: Exception) {
+            "1.0.0"
+        }
+        if (!AppUpdater.isNewerVersion(latest.versionName, current)) return
+        mainHandler.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            AlertDialog.Builder(this, R.style.KyrosDialogTheme)
+                .setTitle("Kyros Update Ready: ${latest.tagName}")
+                .setMessage("A newer version of Kyros Browser is available (current: v$current). Update in-place now?")
+                .setPositiveButton("Update Now") { _, _ ->
+                    if (!AppUpdater.checkCanInstallPackages(this)) return@setPositiveButton
+                    tvDownloadBarText.text = "Downloading update ${latest.tagName}…"
+                    downloadBar.visibility = View.VISIBLE
+                    ioExecutor.execute {
+                        val res = AppUpdater.downloadApk(this, latest) { pct ->
+                            mainHandler.post {
+                                tvDownloadBarText.text = "Downloading ${latest.tagName} ($pct%)"
+                            }
+                        }
+                        mainHandler.post {
+                            downloadBar.visibility = View.GONE
+                            if (isFinishing || isDestroyed) return@post
+                            res.onSuccess { file ->
+                                AppUpdater.launchInstaller(this, file)
+                            }.onFailure { err ->
+                                Toast.makeText(this, "Update failed: ${err.message}", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                }
+                .setNegativeButton("Later", null)
+                .show()
+        }, 2500L)
     }
 
     private val hideDownloadBarRunnable = Runnable {
